@@ -259,7 +259,7 @@
                         <div class="flex items-center"><i data-lucide="history" class="h-5 w-5 mr-2 hidden sm:block"></i> Event Log</div>
                     </button>
                     <button id="special-circs-tab" class="whitespace-nowrap py-2 px-1 border-b-2 font-medium text-base sm:text-lg border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300">
-                        <div class="flex items-center"><i data-lucide="alert-triangle" class="h-5 w-5 mr-2 hidden sm:block"></i> Special Circs</div>
+                        <div class="flex items-center bg-amber-100 text-amber-900 border border-amber-400 rounded-lg px-2 py-0.5 font-bold"><i data-lucide="alert-triangle" class="h-5 w-5 mr-2 hidden sm:block"></i> Special<span class="hidden sm:inline">&nbsp;circumstance</span><span class="sm:hidden">&nbsp;circs</span> <span id="circ-count" class="hidden ml-2 bg-amber-600 text-white text-xs font-bold px-1.5 rounded-full">0</span></div>
                     </button>
                 </nav>
                 <div class="flex items-center flex-wrap gap-2 pb-1">
@@ -378,6 +378,11 @@
             reversiblesTreated: {},
             reversiblesLikely: {},
             specialCircs: {},
+            pathSteps: {},              // special circumstance pathway actions ticked: { pathway: { step: [times] } }
+            hypo: null,                 // hypothermia pathway: { band: 'severe' | 'moderate' | 'normal', temp, t }
+            pathWeight: null,           // adult weight entered for weight-based pathway doses (kg)
+            stack: null,                // stacked shocks in progress: { n }
+            stackUsed: false,
             patientWeight: 0,
             patientAge: null,
             weightSource: null,
@@ -391,37 +396,343 @@
         let state = newState();
         const cycleDuration = () => state.mode === 'NEO' ? 30 : 120;
 
-        // --- Special Circumstances (RCUK) ---
+        // --- Special circumstances (pathways) ---
+        // Each entry is one pathway: "Do now" actions that are ticked off and logged, the changes it makes to the
+        // standard algorithm, and its sources. Adult wording is from the RCUK 2025 Special circumstances guidelines
+        // unless a step or change names another source. docs/special-circumstances-sources.md lists every line
+        // beside the sentence it comes from.
+        //   steps[]   id, text (string or function), btn (short label: also shown in Interventions & Drugs),
+        //             prompt (large prompt in Clinical actions until ticked), after (step that comes first),
+        //             repeat (number of times it can be logged), urgent(state) (shown as an alert in the banner)
+        //   changes   what differs from the standard algorithm (string[] or function)
+        //   paeds()   RCUK 2025 PLS wording as [text, 'a' action | 'r' rule] pairs, with doses from the entered weight
+        //   paedsAdult  no paediatric equivalent: adult guidance shown and labelled
+        //   adultOnly   not offered in paediatric mode (fixed adult doses or adult-only guidance)
+        const SRC = {
+            rcuk: { label: 'RCUK 2025 Special circumstances guidelines', url: 'https://www.resus.org.uk/professional-library/2025-resuscitation-guidelines/special-circumstances-guidelines' },
+            tca: { label: 'RCUK traumatic cardiac arrest algorithm 2025', url: 'https://www.resus.org.uk/sites/default/files/2025-10/Traumatic%20cardiac%20arrest%20algorithm%202025.pdf' },
+            als: { label: 'RCUK 2025 Adult advanced life support guidelines', url: 'https://www.resus.org.uk/professional-library/2025-resuscitation-guidelines/adult-advanced-life-support-guidelines' },
+            ana: { label: 'RCUK Emergency treatment of anaphylaxis (2021)', url: 'https://www.resus.org.uk/library/additional-guidance/guidance-anaphylaxis/emergency-treatment' },
+            erc: { label: 'European Resuscitation Council Guidelines 2025: Special circumstances', url: 'https://doi.org/10.1016/j.resuscitation.2025.110753' }
+        };
+        const ERC = 'European Resuscitation Council 2025';
+
+        // Weight used for the weight-based pathway doses: the WETFLAG weight in PLS, a weight entered on the pathway card in ALS
+        const pathKg = () => state.mode === 'PAEDS' ? (state.wetflag ? state.wetflag.weight : null) : (state.pathWeight || null);
+        const perKg = (per, unit, dp = 0) => { const w = pathKg(); return w ? ` = ${+(w * per).toFixed(dp)} ${unit} at ${w} kg` : ''; };
+
+        // Hypothermia rules follow the entered (or estimated) core temperature
+        const hypoBand = () => (state.specialCircs.hypothermia && state.hypo) ? state.hypo.band : null;
+        const hypoSevere = () => hypoBand() === 'severe';
+        const hypoModerate = () => hypoBand() === 'moderate';
+        const HYPO_BAND_LABEL = { severe: 'below 30 °C', moderate: '30–35 °C', normal: '35 °C or above' };
+        const hypoChanges = () => {
+            const b = hypoBand();
+            if (!b) return ['Enter the core temperature below (or choose an estimate) to apply the hypothermia rules.'];
+            if (b === 'severe') return [
+                'Below 30 °C: withhold adrenaline. Give 1 mg once the core temperature reaches 30 °C, unless ECPR is imminent (RCUK 2025).',
+                `${ERC}: a single 1 mg dose of adrenaline may be reasonable below 30 °C if extracorporeal support is delayed.`,
+                'Shockable rhythm: one amiodarone 300 mg loading dose; delay further doses until above 30 °C.',
+                'VF persisting after 3 shocks: delay further shocks until above 30 °C.',
+                'Below 28 °C: delayed or intermittent CPR may be used when immediate or continuous CPR is not feasible.'
+            ];
+            if (b === 'moderate') return ['30–35 °C: adrenaline every 6–10 min.', 'Shocks and amiodarone as in the standard algorithm.'];
+            return ['35 °C or above: standard drug and shock protocols.'];
+        };
+        const hypoPaeds = () => {
+            const b = hypoBand();
+            if (b === 'severe') return [
+                [`Give a single dose of adrenaline (${adrenalineDoseText()}) unless planning immediate initiation of extracorporeal life support.`, 'r'],
+                ['Do not give amiodarone until > 30 °C.', 'r'],
+                ['Shockable rhythm: give a maximum of three shocks; if ineffective, delay further attempts until > 30 °C.', 'r'],
+                ['Rewarm: < 32 °C use active external and internal rewarming, including extracorporeal techniques.', 'a'],
+                ['Consider transport to a centre for extracorporeal life support.', 'a']
+            ];
+            if (b === 'moderate') return [
+                [`Adrenaline ${adrenalineDoseText()} every 8 min (6–10 min).`, 'r'],
+                [`Second dose of amiodarone (${state.wetflag ? `${paedsAmio2(state.wetflag)} mg; ` : ''}5 mg/kg, max 150 mg) after 8 min.`, 'r'],
+                ['Normal defibrillation interval (every 2 min).', 'r'],
+                ['Rewarm: > 32 °C external rewarming; < 32 °C active external and internal rewarming, including extracorporeal techniques.', 'a']
+            ];
+            if (b === 'normal') return [['35 °C or above: standard PLS.', 'r']];
+            return [['Enter the core temperature below (or choose an estimate) to apply the paediatric hypothermia rules.', 'r']];
+        };
+
         const specialCircumstances = [
-            // guidance: adult (RCUK 2025 ALS / special circumstances). paeds(): RCUK 2025 PLS wording, with doses
-            // worked out from the entered weight. paedsAdult: no paediatric equivalent, adult guidance shown and labelled.
-            { id: 'hypothermia-severe', name: 'Hypothermia < 30 °C', guidance: 'Withhold adrenaline until > 30 °C (then 1 mg). If shockable, give one amiodarone 300 mg loading dose; delay further doses until > 30 °C. If VF persists after 3 shocks, delay further shocks until > 30 °C. Active rewarming; consider ECPR (VA-ECMO).',
-                kg: true,
-                paeds: () => `Give a single dose of adrenaline (${adrenalineDoseText()}) unless planning immediate initiation of extracorporeal life support. Do not give amiodarone until > 30 °C. Shockable rhythm: give a maximum of three shocks; if ineffective, delay further attempts until > 30 °C. Rewarm: < 32 °C use active external and internal rewarming, including extracorporeal techniques. Consider transport to a centre for extracorporeal life support.` },
-            { id: 'hypothermia-moderate', name: 'Hypothermia 30–35 °C', guidance: 'Double the interval between drug doses (adrenaline every 6–10 min). Active rewarming.',
-                kg: true,
-                paeds: () => `Adrenaline ${adrenalineDoseText()} every 8 min (6–10 min). Second dose of amiodarone (${state.wetflag ? `${paedsAmio2(state.wetflag)} mg; ` : ''}5 mg/kg, max 150 mg) after 8 min. Normal defibrillation interval (every 2 min). Rewarm: > 32 °C external rewarming; < 32 °C active external and internal rewarming, including extracorporeal techniques.` },
-            { id: 'pregnancy', name: 'Pregnancy', guidance: 'Manual left uterine displacement. Prepare for resuscitative hysterotomy from the start; if no ROSC, deliver as soon as possible after the 2nd CPR cycle if uterus ≥ 20 weeks. Call obstetric + neonatal teams.',
-                paedsAdult: true },
-            { id: 'hyperkalaemia', name: 'Hyperkalaemia', guidance: 'In hyperkalaemic cardiac arrest: calcium chloride 10% 10 ml IV and sodium bicarbonate 50 mmol IV (separate lines, or flush between). Insulin 10 units (soluble) + glucose 25 g IV. Consider dialysis.',
-                kg: true,
-                paeds: () => `Cardiac arrest from severe hyperkalaemia (usually > 6.5–7 mmol/L): short-acting insulin ${kgDose(0.1, 'units', 10)} with 10% glucose ${kgDose(5, 'ml', 250)} as an IV bolus, then monitor potassium and glucose and give a glucose-containing infusion as needed. IV/IO short-acting beta2 agonist infusion, e.g. salbutamol ${kgDose(5, 'mcg')}. Do not use calcium in children in cardiac arrest. Consider extracorporeal potassium removal; consider ECPR.` },
-            { id: 'pe', name: 'Pulmonary embolism', guidance: 'Consider thrombolysis. If thrombolysis given, continue CPR for 60–90 min before stopping.',
-                kg: true,
-                paeds: () => `Consider thrombolysis, e.g. IV alteplase ${kgRange(0.3, 0.5, 'mg', 50)} over 2 min; may be repeated after 15 min. Consider extracorporeal life support and surgical embolectomy if thrombolysis fails.` },
-            { id: 'trauma', name: 'Traumatic arrest', guidance: 'Treat reversible causes simultaneously: haemorrhage control & volume, oxygenation, bilateral thoracostomies (tension), resuscitative thoracotomy (tamponade). Compressions must not delay these.',
-                kg: true,
-                paeds: () => `Treat reversible causes (HOTT: Hypotension, Oxygenation, Tension pneumothorax, cardiac Tamponade) first or alongside compressions and adrenaline. Jaw thrust with minimal spinal movement; ventilate and intubate if competent. Stop external bleeding; fluid replacement with early blood products (haemorrhagic shock: minimise crystalloid boluses, max ${kgDose(20, 'ml')}). Tranexamic acid ${kgRange(15, 20, 'mg', 1000)} IV over 10 min if transfusion needed. Bilateral thoracostomies. Resuscitative thoracotomy (if competent) for tamponade.` },
-            { id: 'toxins', name: 'Toxins', guidance: 'Consult Toxbase. Consider specific antidotes. Prolonged CPR.',
-                paeds: () => 'Standard PLS. Consult a regional or national poisons centre (e.g. Toxbase); give antidotes where available. Exclude reversible causes, including electrolyte abnormalities. Be prepared to continue resuscitation for a prolonged period. Consider ECPR if conventional CPR is failing.' },
-            { id: 'anaphylaxis', name: 'Anaphylaxis', guidance: 'Adrenaline 1mg IV (ALS doses). Aggressive IV fluids. Prolonged CPR.',
-                kg: true,
-                paeds: () => `Adrenaline IV/IO bolus, cardiac arrest dose: ${adrenalineDoseText()}. Aggressive fluid resuscitation: ${fluidBolusText()} boluses. Consider prolonged resuscitation / ECPR.` },
-            { id: 'asthma', name: 'Asthma', guidance: 'Slow ventilation rate, prolonged expiration. Exclude tension pneumothorax.',
-                paeds: () => 'Ventilate with 100% oxygen. Exclude tension pneumothorax (needle thoracocentesis). Consider extracorporeal life support in near-fatal asthma.' },
-            { id: 'drowning', name: 'Drowning', guidance: 'Hypoxic arrest: prioritise oxygenation and ventilation (5 initial rescue breaths). Consider hypothermia.',
-                paeds: () => 'Start with 5 rescue breaths; give 100% oxygen as soon as available and intubate if competent. Standard PLS with extra attention to reversing hypoxia and hypothermia. Consider ECPR if conventional CPR is failing.' }
+            { id: 'hypothermia', name: 'Hypothermia', group: 'Special causes', src: ['rcuk', 'erc'], temp: true, kg: true,
+                causes: ['Hypo/hyperthermia'],
+                steps: [
+                    { id: 'vitals', text: 'Check vital signs for up to 1 minute' },
+                    { id: 'temp', text: 'Measure core temperature with a low-reading thermometer and enter it here' },
+                    { id: 'ecpr', text: 'Rewarming: VA-ECMO at an ECPR centre. Start non-extracorporeal rewarming if a centre cannot be reached within a reasonable time (e.g. 6 h)' },
+                    { id: 'mech', text: 'Consider a mechanical CPR device if transport is prolonged' },
+                    { id: 'hope', text: 'Base in-hospital prognostication of rewarming on the HOPE score' }
+                ],
+                changes: hypoChanges,
+                paeds: hypoPaeds },
+            { id: 'drowning', name: 'Drowning', group: 'Special causes', src: ['rcuk'],
+                causes: ['Hypoxia'], offers: ['hypothermia'],
+                steps: [
+                    { id: 'breaths', text: 'Give 5 ventilations with 100% oxygen', btn: '5 ventilations given', log: '5 initial ventilations with 100% oxygen given', urgent: () => true },
+                    { id: 'pressure', text: 'Bag-valve-mask: keep ventilation pressures low to avoid stomach inflation' },
+                    { id: 'temp', text: 'Follow the hypothermia pathway if hypothermia is recognised' }
+                ],
+                changes: ['Start with 5 ventilations, then continue with the standard algorithm.', 'Consider ECPR per local protocol if initial resuscitation is unsuccessful.'],
+                paeds: () => [
+                    ['Start with 5 rescue breaths; give 100% oxygen as soon as available and intubate if competent.', 'a'],
+                    ['Standard PLS with extra attention to reversing hypoxia and hypothermia.', 'r'],
+                    ['Consider ECPR if conventional CPR is failing.', 'r']
+                ] },
+            { id: 'hyperkalaemia', name: 'Hyperkalaemia', group: 'Special causes', src: ['rcuk'], kg: true,
+                causes: ['Hyper/hypokalaemia & metabolic'],
+                steps: [
+                    { id: 'calcium', text: 'Calcium chloride 10% 10 ml IV', btn: 'Calcium chloride 10% 10 ml', log: 'calcium chloride 10% 10 ml IV given', prompt: true },
+                    { id: 'bicarb', text: 'Sodium bicarbonate 50 mmol IV (separate line from the calcium, or flush between)', btn: 'Sodium bicarbonate 50 mmol', log: 'sodium bicarbonate 50 mmol IV given', prompt: true },
+                    { id: 'insulin', text: 'Shift potassium into cells: soluble insulin 10 units with glucose 25 g IV', btn: 'Insulin 10 units + glucose 25 g', log: 'soluble insulin 10 units with glucose 25 g IV given' },
+                    { id: 'dialysis', text: 'Consider dialysis for refractory severe hyperkalaemia' }
+                ],
+                changes: ['Standard rhythm checks, shocks and adrenaline.', 'Consider ECPR per local protocol if the initial resuscitation attempt is unsuccessful.'],
+                paeds: () => [
+                    [`Cardiac arrest from severe hyperkalaemia (usually > 6.5–7 mmol/L): short-acting insulin ${kgDose(0.1, 'units', 10)} with 10% glucose ${kgDose(5, 'ml', 250)} as an IV bolus, then monitor potassium and glucose and give a glucose-containing infusion as needed.`, 'a'],
+                    [`IV/IO short-acting beta2 agonist infusion, e.g. salbutamol ${kgDose(5, 'mcg')}.`, 'a'],
+                    ['Do not use calcium in children in cardiac arrest.', 'r'],
+                    ['Consider extracorporeal potassium removal; consider ECPR.', 'r']
+                ] },
+            { id: 'hypokalaemia', name: 'Hypokalaemia', group: 'Special causes', src: ['rcuk'], adultOnly: true,
+                causes: ['Hyper/hypokalaemia & metabolic'],
+                steps: [
+                    { id: 'k20', text: 'Potassium chloride 20 mmol IV/IO over 2–3 min', btn: 'Potassium chloride 20 mmol', log: 'potassium chloride 20 mmol IV/IO given', prompt: true },
+                    { id: 'k10', text: 'Then potassium chloride 10 mmol over 2 min', btn: 'Potassium chloride 10 mmol', log: 'potassium chloride 10 mmol given', prompt: true, after: 'k20' },
+                    { id: 'mg', text: 'Where appropriate, correct magnesium deficit at the same time', btn: 'Magnesium given', log: 'magnesium given' },
+                    { id: 'monitor', text: 'Monitor the potassium level and adjust the infusion rate' }
+                ],
+                changes: ['Standard rhythm checks, shocks and adrenaline.'] },
+            { id: 'hyperthermia', name: 'Hyperthermia (heat stroke)', group: 'Special causes', src: ['rcuk'], adultOnly: true, temp: true,
+                causes: ['Hypo/hyperthermia'],
+                steps: [
+                    { id: 'temp', text: 'Measure core temperature to guide treatment and enter it here' },
+                    { id: 'cool', text: 'Heat stroke: active cooling by the most rapid method available, such as ice and cold-water immersion', btn: 'Active cooling started', log: 'active cooling started' },
+                    { id: 'move', text: 'Move to a cool environment' }
+                ],
+                changes: ['Standard algorithm.'] },
+            { id: 'mh', name: 'Malignant hyperthermia', group: 'Special causes', src: ['erc'], adultOnly: true, weight: true,
+                note: `European guidance: the RCUK 2025 page gives no treatment for malignant hyperthermia. Wording from ${ERC}.`,
+                causes: ['Hypo/hyperthermia'],
+                steps: [
+                    { id: 'stop', text: 'Stop triggering agents immediately: turn off and remove the vaporiser and change the ventilator circuit' },
+                    { id: 'dantrolene', text: () => `Dantrolene 2.5 mg/kg IV as soon as possible${perKg(2.5, 'mg')}`, btn: 'Dantrolene 2.5 mg/kg', log: () => `dantrolene 2.5 mg/kg IV given${perKg(2.5, 'mg')}`, prompt: true },
+                    { id: 'cool', text: 'Start active cooling', btn: 'Active cooling started', log: 'active cooling started' },
+                    { id: 'o2', text: 'Give 100% oxygen and aim for normocapnia using hyperventilation' },
+                    { id: 'vent', text: 'Change the ventilator; if it cannot be changed, change the charcoal filters' },
+                    { id: 'centre', text: 'Contact a malignant hyperthermia centre for advice and follow-up' }
+                ],
+                changes: ['Standard algorithm.'] },
+            { id: 'pe', name: 'Pulmonary embolism', group: 'Special causes', src: ['rcuk', 'erc'], kg: true,
+                causes: ['Thrombosis (coronary/pulmonary)'],
+                steps: [
+                    { id: 'lysis', text: `Give a fibrinolytic drug per local protocol, for example alteplase 50 mg IV bolus (${ERC})`, btn: 'Thrombolysis given', log: 'thrombolysis (fibrinolytic drug) given', prompt: true },
+                    { id: 'echo', text: 'Bedside echocardiography: right ventricular distension, other causes of arrest' },
+                    { id: 'embolectomy', text: 'Known PE: consider surgical embolectomy or percutaneous mechanical thrombectomy' },
+                    { id: 'ecpr', text: 'Consider ECPR as rescue therapy where it is available' }
+                ],
+                changes: [
+                    'After thrombolysis, consider continuing CPR for 60–90 min: a clock shows the time since the drug.',
+                    'ETCO2 below 1.7 kPa (13 mmHg) with a confirmed tracheal tube, adequate ventilation and high-quality compressions may support the diagnosis (non-specific).',
+                    `RCUK 2025 gives no fibrinolytic dose. ${ERC} reports alteplase 50 mg IV bolus, with or without a further 50 mg after 30 min, and states that the best drug and dose are not established.`
+                ],
+                endReminder: () => {
+                    const t = stepTimes('pe', 'lysis')[0];
+                    if (state.mode !== 'ADULT' || !t) return '';
+                    const mins = Math.floor((Date.now() - t) / 60000);
+                    return mins < 60 ? `Pulmonary embolism: thrombolysis was given ${mins} min ago. RCUK 2025: consider CPR for 60–90 min after thrombolytic drugs.` : '';
+                },
+                paeds: () => [
+                    [`Consider thrombolysis, e.g. IV alteplase ${kgRange(0.3, 0.5, 'mg', 50)} over 2 min; may be repeated after 15 min.`, 'a'],
+                    ['Consider extracorporeal life support and surgical embolectomy if thrombolysis fails.', 'r']
+                ] },
+            { id: 'coronary', name: 'Coronary thrombosis', group: 'Special causes', src: ['rcuk'], adultOnly: true,
+                causes: ['Thrombosis (coronary/pulmonary)'],
+                steps: [
+                    { id: 'stemi', text: 'ST elevation or suspected ongoing ischaemia: activate the STEMI network and plan transfer to a PCI-capable centre', btn: 'STEMI network activated', log: 'STEMI network activated' },
+                    { id: 'transfer', text: 'No sustained ROSC: unless resuscitation is considered futile, transfer with ongoing CPR to a PCI centre for consideration of angiography or ECPR' }
+                ],
+                changes: ['Standard algorithm.', 'After ROSC the post-resuscitation screen adds the angiography timings.'],
+                rosc: [
+                    'ST elevation: immediate coronary angiography (and PCI if required) within 120 min of diagnosis',
+                    'No ST elevation: consider immediate angiography if haemodynamically unstable or signs of ongoing ischaemia'
+                ] },
+            { id: 'toxins', name: 'Toxins', group: 'Special causes', src: ['rcuk'],
+                causes: ['Toxins'], offers: ['last'],
+                steps: [
+                    { id: 'safety', text: 'Protect yourself: avoid direct skin contact and mouth-to-mouth ventilation' },
+                    { id: 'toxbase', text: 'Consult TOXBASE or the poisons centre', btn: 'TOXBASE consulted', log: 'TOXBASE / poisons centre consulted' },
+                    { id: 'antidote', text: 'Give the antidote, where available, as soon as possible', btn: 'Antidote given', log: 'antidote given (add its name as a note)' },
+                    { id: 'decon', text: 'Reduce absorption: consider decontamination and enhanced elimination' }
+                ],
+                changes: ['Standard algorithm.', 'Be prepared to continue resuscitation for a prolonged period: the toxin concentration may fall as it is metabolised or excreted.', 'No antidote doses are shown in the app: use TOXBASE.'],
+                endReminder: 'Toxins: RCUK 2025 advises being prepared to continue resuscitation for a prolonged period.',
+                paeds: () => [
+                    ['Standard PLS.', 'r'],
+                    ['Consult a regional or national poisons centre (e.g. Toxbase); give antidotes where available.', 'a'],
+                    ['Exclude reversible causes, including electrolyte abnormalities.', 'a'],
+                    ['Be prepared to continue resuscitation for a prolonged period.', 'r'],
+                    ['Consider ECPR if conventional CPR is failing.', 'r']
+                ] },
+            { id: 'last', name: 'Local anaesthetic toxicity', group: 'Special causes', src: ['rcuk', 'erc'], adultOnly: true, weight: true,
+                causes: ['Toxins'],
+                steps: [
+                    { id: 'stop', text: 'Stop the local anaesthetic' },
+                    { id: 'bolus', inActions: true, text: () => `20% lipid emulsion bolus 1.5 ml/kg IV over 1 min${perKg(1.5, 'ml')}`, btn: 'Lipid bolus 1.5 ml/kg', log: () => `20% lipid emulsion bolus 1.5 ml/kg IV given${perKg(1.5, 'ml')}`, repeat: 3 },
+                    { id: 'infusion', inActions: true, text: () => `Then 20% lipid emulsion infusion 15 ml/kg/h${perKg(15, 'ml/h')}`, btn: 'Lipid infusion started', log: () => `20% lipid emulsion infusion 15 ml/kg/h started${perKg(15, 'ml/h')}`, after: 'bolus' },
+                    { id: 'double', inActions: true, text: () => `No ROSC at 5 min: double the infusion to 30 ml/kg/h${perKg(30, 'ml/h')}`, btn: 'Lipid infusion doubled', log: () => `20% lipid emulsion infusion doubled to 30 ml/kg/h${perKg(30, 'ml/h')}`, after: 'infusion' },
+                    { id: 'hv', text: 'Hyperventilate to raise plasma pH if metabolic acidosis is present' },
+                    { id: 'seizures', text: 'Treat seizures with a benzodiazepine' }
+                ],
+                changes: [
+                    'Adrenaline: lower dose, 1 mcg/kg or less, instead of 1 mg IV.',
+                    'No ROSC at 5 min: double the lipid infusion rate and give up to two further boluses at 5-min intervals.',
+                    'Maximum cumulative dose of 20% lipid emulsion 12 ml/kg.',
+                    'Consider prolonged resuscitation (more than 1 h) and ECPR.'
+                ],
+                endReminder: 'Local anaesthetic toxicity: RCUK 2025 advises considering prolonged resuscitation (more than 1 h) and ECPR.' },
+            { id: 'trauma', name: 'Traumatic arrest', group: 'Special causes', src: ['tca', 'rcuk', 'erc'], kg: true, expanded: true,
+                causes: ['Hypovolaemia', 'Tamponade (Cardiac)', 'Tension Pneumothorax'],
+                steps: [
+                    { id: 'haemorrhage', text: 'Control external catastrophic haemorrhage', btn: 'Haemorrhage control', log: 'external catastrophic haemorrhage controlled' },
+                    { id: 'airway', text: 'Secure airway and maximise oxygenation' },
+                    { id: 'thor-l', text: 'Chest decompression: left thoracostomy', btn: 'Thoracostomy left', log: 'left thoracostomy' },
+                    { id: 'thor-r', text: 'Chest decompression: right thoracostomy', btn: 'Thoracostomy right', log: 'right thoracostomy' },
+                    { id: 'tamponade', text: 'Relieve tamponade (penetrating chest injury): resuscitative thoracotomy', btn: 'Thoracotomy', log: 'resuscitative thoracotomy' },
+                    { id: 'aortic', text: 'Proximal vascular control (manual aortic compression)' },
+                    { id: 'pelvis', text: 'Pelvic splint', btn: 'Pelvic splint', log: 'pelvic splint applied' },
+                    { id: 'blood', text: 'Blood products / massive haemorrhage protocol', btn: 'Massive haemorrhage protocol', log: 'blood products / massive haemorrhage protocol activated' }
+                ],
+                changes: [
+                    'Prioritise treatment of reversible causes over chest compressions. Perform interventions by clinical priority, not in sequence.',
+                    `Adrenaline is prompted at the standard times but smaller: reversible causes first. ${ERC}: the role of vasopressors in traumatic arrest is unclear and treating reversible causes takes preference.`,
+                    `Resuscitative thoracotomy needs all four: expertise, equipment, environment, and elapsed time from loss of vital signs no longer than 15 min (RCUK algorithm; ${ERC}).`,
+                    'ROSC in hospital: damage control surgery / resuscitation. No ROSC: consider termination of resuscitation.'
+                ],
+                rosc: ['Traumatic arrest: damage control surgery / resuscitation'],
+                paeds: () => [
+                    ['Treat reversible causes (HOTT: Hypotension, Oxygenation, Tension pneumothorax, cardiac Tamponade) first or alongside compressions and adrenaline.', 'r'],
+                    ['Jaw thrust with minimal spinal movement; ventilate and intubate if competent.', 'a'],
+                    [`Stop external bleeding; fluid replacement with early blood products (haemorrhagic shock: minimise crystalloid boluses, max ${kgDose(20, 'ml')}).`, 'a'],
+                    [`Tranexamic acid ${kgRange(15, 20, 'mg', 1000)} IV over 10 min if transfusion needed.`, 'a'],
+                    ['Bilateral thoracostomies.', 'a'],
+                    ['Resuscitative thoracotomy (if competent) for tamponade.', 'a']
+                ] },
+            { id: 'anaphylaxis', name: 'Anaphylaxis', group: 'Special causes', src: ['rcuk', 'ana'], kg: true,
+                causes: ['Hypovolaemia'],
+                steps: [
+                    { id: 'trigger', text: 'Remove or stop the trigger if immediately feasible' },
+                    { id: 'fluids', text: 'Aggressive fluid resuscitation: 500–1,000 ml boluses; large volumes may be needed (e.g. 3–5 L). Log each bolus with the Fluid button' }
+                ],
+                changes: [
+                    'Standard algorithm: IV or IO adrenaline at cardiac arrest doses (intramuscular absorption is unreliable in cardiac arrest).',
+                    'Consider prolonged resuscitation / extracorporeal CPR.'
+                ],
+                endReminder: 'Anaphylaxis: RCUK advises considering prolonged resuscitation / extracorporeal CPR.',
+                paeds: () => [
+                    [`Adrenaline IV/IO bolus, cardiac arrest dose: ${adrenalineDoseText()}.`, 'r'],
+                    [`Aggressive fluid resuscitation: ${fluidBolusText()} boluses.`, 'a'],
+                    ['Consider prolonged resuscitation / ECPR.', 'r']
+                ] },
+            { id: 'cardiac-surgery', name: 'After cardiac surgery', group: 'Special settings', src: ['rcuk', 'als'], adultOnly: true, stacked: true,
+                causes: ['Tamponade (Cardiac)'],
+                steps: [
+                    { id: 'confirm', text: 'Confirm arrest by clinical signs and pulseless pressure waveforms' },
+                    { id: 'pacing', text: 'Pause epicardial pacing to exclude a shockable rhythm; maximum output in asystole or extreme bradycardia' },
+                    { id: 'resternotomy', text: 'Re-sternotomy within 5 min (up to 10 days after surgery), then internal cardiac massage', btn: 'Chest reopened', log: 're-sternotomy: chest reopened', urgent: () => true },
+                    { id: 'ultrasound', text: 'Consider ultrasound to identify reversible causes' }
+                ],
+                changes: [
+                    'Up to 3 consecutive shocks for initial VF/pVT, counted as the first shock for adrenaline and amiodarone.',
+                    'Adrenaline: reduced dose 0.05–0.1 mg IV.',
+                    'Consider ECPR for prolonged resuscitation, or in minimally invasive cases where reopening may be delayed.'
+                ] },
+            { id: 'cath-lab', name: 'Catheter laboratory', group: 'Special settings', src: ['rcuk', 'als'], adultOnly: true, stacked: true,
+                steps: [
+                    { id: 'echo', text: 'Consider echocardiography if haemodynamic instability or a suspected complication' },
+                    { id: 'pacing', text: 'Extreme bradycardia: consider external or transvenous pacing' },
+                    { id: 'mech', text: 'Consider mechanical CPR if manual compression is not feasible or safe' },
+                    { id: 'ecpr', text: 'Consider ECPR in selected patients with refractory cardiac arrest' }
+                ],
+                changes: ['3 consecutive shocks for an initial shockable rhythm, counted as the first shock for adrenaline and amiodarone.', 'Otherwise the standard algorithm.'] },
+            { id: 'dialysis', name: 'Haemodialysis', group: 'Special settings', src: ['rcuk'], adultOnly: true,
+                offers: ['hyperkalaemia'],
+                steps: [
+                    { id: 'operator', text: 'Assign a trained dialysis operative to operate the dialysis machine' },
+                    { id: 'stop', text: 'Stop dialysis and return the blood volume with a fluid bolus', btn: 'Dialysis stopped', log: 'dialysis stopped, blood volume returned' },
+                    { id: 'disconnect', text: 'Disconnect from the dialysis machine unless it is defibrillation-proof; beware of wet surfaces' },
+                    { id: 'access', text: 'Leave dialysis access open and use it for drugs' }
+                ],
+                changes: ['Standard algorithm.', 'Dialysis may be required in the early post-resuscitation period.'],
+                rosc: ['Haemodialysis patient: dialysis may be required in the early post-resuscitation period'] },
+            { id: 'lvad', name: 'LVAD', group: 'Special settings', src: ['rcuk'], adultOnly: true,
+                steps: [
+                    { id: 'team', text: 'Activate the specialist LVAD team immediately', btn: 'LVAD team called', log: 'specialist LVAD team called' },
+                    { id: 'device', text: 'Troubleshoot the device as a priority, following its protocol' },
+                    { id: 'cpr', text: 'Several rescuers: start CPR while restoring device function. Single rescuer: consider delaying CPR for up to 2 min to restore the device' }
+                ],
+                changes: ['Otherwise the standard algorithm.'] },
+            { id: 'asthma', name: 'Asthma', group: 'Special patient groups', src: ['rcuk', 'erc'],
+                causes: ['Hypoxia', 'Tension Pneumothorax'], offers: ['anaphylaxis'],
+                steps: [
+                    { id: 'oxygen', text: 'Treat life-threatening hypoxia with 100% oxygen' },
+                    { id: 'pneumothorax', text: 'Check for pneumothorax and tension pneumothorax' },
+                    { id: 'anaphylaxis', text: 'Exclude anaphylaxis as a precipitating cause' },
+                    { id: 'intubate', text: 'Tracheal intubation (high inflation pressures)' },
+                    { id: 'decompress', text: 'Dynamic hyperinflation: consider disconnection from the ventilator and manual chest decompression', btn: 'Disconnected + decompressed', log: 'disconnected from ventilator, manual chest decompression' }
+                ],
+                changes: [`Ventilate at 8–10 breaths per minute to limit air trapping (${ERC}).`, 'Consider ECPR per local protocol if initial resuscitation is unsuccessful.'],
+                paeds: () => [
+                    ['Ventilate with 100% oxygen.', 'a'],
+                    ['Exclude tension pneumothorax (needle thoracocentesis).', 'a'],
+                    ['Consider extracorporeal life support in near-fatal asthma.', 'r']
+                ] },
+            { id: 'pregnancy', name: 'Pregnancy', group: 'Special patient groups', src: ['rcuk', 'erc'], paedsAdult: true,
+                steps: [
+                    { id: 'lud', text: 'Manual left uterine displacement (from 20 weeks), kept up throughout', btn: 'Uterine displacement', log: 'manual left uterine displacement' },
+                    { id: 'teams', text: 'Call the obstetric and neonatal teams', btn: 'Obstetric + neonatal called', log: 'obstetric and neonatal teams called' },
+                    { id: 'prepare', text: 'Prepare for resuscitative hysterotomy now' },
+                    { id: 'access', text: `IV/IO access above the diaphragm if possible (${ERC})` },
+                    { id: 'hysterotomy', text: 'Resuscitative hysterotomy: as soon as possible after the 2nd CPR cycle if no ROSC', btn: 'Hysterotomy started', log: 'resuscitative hysterotomy started', urgent: s => s.cycleCount >= 3 },
+                    { id: 'delivered', text: 'Baby delivered', btn: 'Baby delivered', log: 'baby delivered', after: 'hysterotomy' },
+                    { id: 'causes', text: 'Seek the 4 Ps: pre-eclampsia and eclampsia, puerperal sepsis, placental and uterine complications, peripartum cardiomyopathy' }
+                ],
+                changes: [
+                    'Prepare for resuscitative hysterotomy from the start; if no ROSC, deliver as soon as possible after the 2nd CPR cycle if uterus ≥ 20 weeks.',
+                    'From the 3rd cycle the hysterotomy prompt becomes an alert until it is ticked.'
+                ] }
         ];
+
+        // Reversible cause ticked as "likely" → pathways offered (never started automatically)
+        const CIRC_GROUPS = ['Special causes', 'Special settings', 'Special patient groups'];
+        const circById = id => specialCircumstances.find(s => s.id === id);
+        const circAvailable = sc => state.mode === 'ADULT' || (state.mode === 'PAEDS' && !sc.adultOnly);
+        const activeCircs = () => specialCircumstances.filter(s => state.specialCircs[s.id] && circAvailable(s));
+        const circUsesPaeds = sc => state.mode === 'PAEDS' && !!sc.paeds;
+        const circSteps = sc => circUsesPaeds(sc)
+            ? sc.paeds().map(([text, kind], i) => ({ id: `p${i}`, text, rule: kind === 'r' }))
+            : sc.steps;
+        const circChanges = sc => circUsesPaeds(sc) ? [] : (typeof sc.changes === 'function' ? sc.changes() : (sc.changes || []));
+        const stepText = st => typeof st.text === 'function' ? st.text() : st.text;
+        const stepTimes = (cid, sid) => ((state.pathSteps || {})[cid] || {})[sid] || [];
+        const stepDone = (cid, sid) => stepTimes(cid, sid).length > 0;
+        const stepFull = (cid, st) => stepTimes(cid, st.id).length >= (st.repeat || 1);
+        const stepUrgent = (sc, st) => !!st.urgent && !stepDone(sc.id, st.id) && !!st.urgent(state);
+        // Next action to show in the banner: an urgent one first, otherwise the first not yet ticked
+        const nextStep = (sc, keep = () => true) => {
+            const open = circSteps(sc).filter(st => !st.rule && !stepDone(sc.id, st.id) && (!st.after || stepDone(sc.id, st.after)) && keep(st));
+            return open.find(st => stepUrgent(sc, st)) || open[0] || null;
+        };
+        // Adult adrenaline dose changed by a pathway (the most restrictive wins): local anaesthetic toxicity, then cardiac surgery
+        const adrMod = () => state.mode !== 'ADULT' ? null
+            : (state.specialCircs.last ? 'last' : (state.specialCircs['cardiac-surgery'] ? 'cs' : null));
+        // Up to three stacked shocks for initial VF/pVT in these settings (RCUK 2025 ALS: counted as the first shock)
+        const stackedCirc = () => state.mode === 'ADULT' ? activeCircs().find(s => s.stacked) : null;
+        const traumaAdult = () => state.mode === 'ADULT' && !!state.specialCircs.trauma;
 
         const reversibleCauses = [
             { id: 'hypoxia', name: 'Hypoxia' },
@@ -816,7 +1127,7 @@
         // "Increase administration intervals for adrenaline to 6-10 min"; paediatric (RCUK 2025 PLS)
         // "adrenaline IV/IO every 8 min (6-10 min)".
         const adrenalineInterval = () => state.mode === 'NEO' ? 240
-            : (state.specialCircs['hypothermia-moderate'] ? (state.mode === 'PAEDS' ? 480 : 360) : 180);
+            : (hypoModerate() ? (state.mode === 'PAEDS' ? 480 : 360) : 180);
         const INTERVAL_TEXT = { 480: '8 min (6–10 min)', 360: '6–10 min', 240: '4 min', 180: '3–5 min' };
 
         const arrestSeconds = (now = Date.now()) => {
@@ -859,8 +1170,8 @@
             // Hypothermia < 30 °C. Adult (RCUK 2025 special circumstances): no adrenaline until > 30 °C.
             // Paediatric (RCUK 2025 PLS): "give a single dose of adrenaline unless planning immediate
             // initiation of extracorporeal life support".
-            const hypoSingle = state.mode === 'PAEDS' && sc['hypothermia-severe'];
-            if (state.mode === 'ADULT' && sc['hypothermia-severe']) { res.withheld = true; return res; }
+            const hypoSingle = state.mode === 'PAEDS' && hypoSevere();
+            if (state.mode === 'ADULT' && hypoSevere()) { res.withheld = true; return res; }
             if (hypoSingle && count > 0) { res.withheld = true; return res; }
             if (state.mode === 'NEO') {
                 if (state.neoCprCycles >= 2) {
@@ -882,10 +1193,119 @@
         };
 
         const adrenalineDoseText = () => {
-            if (state.mode === 'ADULT') return '1 mg';
+            if (state.mode === 'ADULT') {
+                const w = pathKg();
+                if (adrMod() === 'last') return `1 mcg/kg or less${w ? ` (${w} mcg or less at ${w} kg)` : ''}, not 1 mg`;
+                if (adrMod() === 'cs') return '0.05–0.1 mg IV (reduced dose)';
+                return '1 mg';
+            }
             if (state.mode === 'PAEDS') return state.wetflag ? `${state.wetflag.adrenaline_mcg} mcg (${state.wetflag.adrenaline_vol} ml 1:10,000)` : '10 mcg/kg (max 1 mg)';
             const d = neoDoses(neoWeight());
             return `${d.adrenaline_mcg} mcg (${d.adrenaline_vol} ml 1:10,000) – 20 mcg/kg IV`;
+        };
+
+        // ---------------------------------------------------------------------------
+        // Special circumstance pathways: prompts and banner on the Guidance screen
+        // ---------------------------------------------------------------------------
+        // Estimated 20% lipid emulsion given (local anaesthetic toxicity), from the logged bolus and infusion times
+        const lipidStatus = (now) => {
+            const b = stepTimes('last', 'bolus'), inf = stepTimes('last', 'infusion')[0], dbl = stepTimes('last', 'double')[0];
+            const end = state.endTime || now;
+            let mlkg = b.length * 1.5;
+            if (inf) {
+                const change = dbl && dbl > inf ? Math.min(dbl, end) : end;
+                mlkg += 15 * Math.max(0, change - inf) / 3600000;
+                if (dbl) mlkg += 30 * Math.max(0, end - Math.max(dbl, inf)) / 3600000;
+            }
+            return { b, inf, dbl, mlkg };
+        };
+
+        const pathwayConsiderations = (li, now) => {
+            const sc = state.specialCircs;
+            const adult = state.mode === 'ADULT';
+            // Actions marked as prompts stay as large prompts until they are ticked
+            activeCircs().forEach(c => {
+                if (circUsesPaeds(c) || c.id === 'last') return;
+                circSteps(c).forEach(st => {
+                    if (st.prompt && !stepDone(c.id, st.id) && (!st.after || stepDone(c.id, st.after))) {
+                        li('text-amber-700 font-black text-2xl', `${esc(c.name)}: ${esc(stepText(st))}`);
+                    }
+                });
+            });
+            if (sc.hypothermia && !hypoBand()) li('text-sky-700 font-bold', 'Hypothermia: enter the core temperature (Special circumstance tab) to apply the drug and shock rules');
+            const lysis = stepTimes('pe', 'lysis')[0];
+            if (sc.pe && adult && lysis) li('text-slate-700 font-semibold', `PE: thrombolysis given ${formatTime((now - lysis) / 1000)} ago – consider continuing CPR for 60–90 min after the drug`);
+            if (traumaAdult() && !stepDone('trauma', 'tamponade')) {
+                li('text-slate-700', `Resuscitative thoracotomy needs expertise, equipment, environment and elapsed time from loss of vital signs no longer than 15 min (this record: ${formatTime(arrestSeconds(now))})`);
+            }
+            if (sc.anaphylaxis && adult && state.counts.fluids > 0) {
+                li('text-slate-700', `Anaphylaxis: fluid given ${state.counts.fluids * 500} ml (${state.counts.fluids} × 500 ml) – large volumes may be needed`);
+            }
+            if (sc['cardiac-surgery'] && adult && !stepDone('cardiac-surgery', 'resternotomy')) {
+                li('text-red-700 font-bold', `After cardiac surgery: re-sternotomy within 5 min (this record: ${formatTime(arrestSeconds(now))})`);
+            }
+            if (sc.last && adult) {
+                const w = pathKg(), L = lipidStatus(now);
+                if (!L.b.length) li('text-amber-700 font-black text-2xl', `Local anaesthetic toxicity: 20% lipid emulsion bolus 1.5 ml/kg IV over 1 min${esc(perKg(1.5, 'ml'))}`);
+                else if (!L.inf) li('text-amber-700 font-black text-2xl', `Local anaesthetic toxicity: start 20% lipid emulsion infusion 15 ml/kg/h${esc(perKg(15, 'ml/h'))}`);
+                else if (L.b.length < 3) {
+                    const since = (now - L.b[L.b.length - 1]) / 1000;
+                    if (since >= 300) li('text-amber-700 font-black text-2xl', `No ROSC 5 min after the lipid bolus: ${L.dbl ? '' : 'double the infusion to 30 ml/kg/h and '}give a further bolus (${L.b.length} of up to 3 given)`);
+                    else li('text-slate-700', `Lipid bolus ${L.b.length} of up to 3 given: if no ROSC, next bolus in ${formatTime(300 - since)}`);
+                }
+                if (L.b.length) {
+                    const over = L.mlkg >= 12;
+                    li(over ? 'text-red-700 font-bold' : 'text-slate-700', `20% lipid emulsion so far (estimate from the logged times): ${L.mlkg.toFixed(1)} ml/kg of the 12 ml/kg maximum${w ? ` (${Math.round(L.mlkg * w)} of ${Math.round(12 * w)} ml)` : ''}${over ? ' – maximum cumulative dose reached' : ''}`);
+                }
+                if (!w) li('text-amber-700', 'Local anaesthetic toxicity: enter the weight (Special circumstance tab) for calculated volumes');
+            }
+        };
+
+        // Strip above the Guidance screen for each active pathway: its next action with a Done button
+        const pathwayBannerHtml = () => {
+            if (state.mode === 'NEO' || !state.isArrestActive || state.outcome !== 'ONGOING') return '';
+            const list = activeCircs();
+            if (!list.length) return '';
+            const strips = list.map(sc => {
+                const steps = circSteps(sc).filter(st => !st.rule);
+                const done = steps.filter(st => stepDone(sc.id, st.id)).length;
+                // Actions already shown as large prompts under Clinical actions are not repeated in the strip
+                const nx = nextStep(sc, st => circUsesPaeds(sc) || !(st.prompt || st.inActions));
+                const urgent = !!nx && stepUrgent(sc, nx);
+                const band = sc.id === 'hypothermia' && hypoBand() ? ` ${HYPO_BAND_LABEL[hypoBand()]}` : '';
+                const head = `
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="font-black uppercase tracking-wide text-sm">${esc(sc.name + band)} <span class="font-semibold normal-case tracking-normal">· ${done}/${steps.length} done</span></span>
+                        <button type="button" data-action="path-open" class="underline text-xs font-bold whitespace-nowrap">Open pathway</button>
+                    </div>`;
+                let body;
+                if (sc.expanded && !circUsesPaeds(sc)) {
+                    body = `
+                        <p class="text-sm font-bold mt-0.5">Reversible causes take priority over chest compressions – by clinical priority, not in sequence</p>
+                        <div class="grid grid-cols-2 lg:grid-cols-4 gap-1 mt-1">${steps.map(st => {
+                            const d = stepDone(sc.id, st.id);
+                            return `<button type="button" data-action="path-tick" data-circ-id="${sc.id}" data-step="${st.id}" ${d ? 'disabled' : ''} class="text-left text-sm lg:text-xs leading-tight font-semibold rounded-lg border px-2 py-1.5 lg:py-1 ${d ? 'bg-green-100 border-green-400 text-green-900' : 'bg-white border-amber-400 hover:bg-amber-100 text-slate-800'}">${d ? '✓ ' : ''}${esc(st.btn || stepText(st))}</button>`;
+                        }).join('')}</div>`;
+                } else if (nx) {
+                    body = `
+                        <div class="flex items-center justify-between gap-2 mt-1">
+                            <span class="${urgent ? 'text-xl font-black' : 'text-base font-semibold'} leading-snug">${esc(stepText(nx))}</span>
+                            <button type="button" data-action="path-tick" data-circ-id="${sc.id}" data-step="${nx.id}" class="shrink-0 ${urgent ? 'bg-red-600 hover:bg-red-700' : 'bg-amber-600 hover:bg-amber-700'} text-white font-bold py-2 px-4 rounded-lg shadow">Done</button>
+                        </div>`;
+                } else {
+                    body = steps.length ? '<p class="text-sm mt-0.5">All actions ticked.</p>' : '';
+                }
+                return `<div data-banner="${sc.id}" class="rounded-xl border-4 px-3 py-2 ${urgent ? 'bg-red-50 border-red-500 text-red-900' : 'bg-amber-50 border-amber-400 text-amber-900'}">${head}${body}</div>`;
+            });
+            return `<div id="pathway-banner" class="mb-2 space-y-1.5 text-left">${strips.join('')}</div>`;
+        };
+
+        // Extra lines for the post-resuscitation screen from the active pathways
+        const pathwayRoscHtml = () => {
+            if (state.mode === 'NEO') return '';
+            const lines = activeCircs().flatMap(sc => (!circUsesPaeds(sc) && sc.rosc) ? sc.rosc : []);
+            if (!lines.length) return '';
+            return `<div id="pathway-rosc" class="p-2 bg-amber-50 border-2 border-amber-300 rounded-lg"><p class="font-bold text-amber-900">Special circumstances</p><ul class="list-disc list-inside text-sm text-amber-900 ml-2">${lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul></div>`;
         };
 
         const buildConsiderations = (now = Date.now()) => {
@@ -911,46 +1331,43 @@
                 if (adr.withheld) li('text-sky-700 font-bold', state.mode === 'PAEDS'
                     ? 'Hypothermia &lt; 30 °C: single adrenaline dose given – no further doses until &gt; 30 °C'
                     : 'Hypothermia < 30 °C: withhold adrenaline until > 30 °C');
-                else if (adr.due) li('text-purple-700 font-black text-2xl', `Give adrenaline ${adrenalineDoseText()} <span class="font-semibold text-lg">(${adr.reason})</span>`);
+                else if (adr.due && traumaAdult()) li('text-purple-700 font-semibold text-base', `Adrenaline ${adrenalineDoseText()} due (${adr.reason}) – traumatic arrest: reversible causes first`);
+                else if (adr.due) li('text-purple-700 font-black text-2xl', `Give adrenaline ${adrenalineDoseText()} <span class="font-semibold text-lg">(${adr.reason}${adrMod() === 'last' ? '; local anaesthetic toxicity: lower dose' : (adrMod() === 'cs' ? '; after cardiac surgery' : '')})</span>`);
 
                 if (state.currentRhythm === 'SHOCKABLE') {
                     const paedsAmio = state.wetflag ? `${state.wetflag.amiodarone} mg` : '5 mg/kg (max 300 mg)';
                     // Hypothermia < 30 °C. Adult (RCUK 2025 special circumstances): one loading dose of amiodarone,
                     // further doses delayed until > 30 °C. Paediatric (RCUK 2025 PLS): "Do not give amiodarone until
                     // the temperature is above 30°C".
-                    const hypoSevere = !!sc['hypothermia-severe'];
-                    const paedsNoAmio = hypoSevere && state.mode === 'PAEDS';
+                    const hypoSev = hypoSevere();
+                    const paedsNoAmio = hypoSev && state.mode === 'PAEDS';
                     // Paediatric hypothermia 30–35 °C (RCUK 2025 PLS): "second dose amiodarone IV/IO after 8 min"
                     const amioT = lastDrugTime('amiodarone');
-                    const paedsAmio8 = state.mode === 'PAEDS' && !!sc['hypothermia-moderate'] && amioT !== null;
+                    const paedsAmio8 = state.mode === 'PAEDS' && hypoModerate() && amioT !== null;
                     const amio2Due = paedsAmio8 ? (now - amioT) / 1000 >= 480 : state.shocksDelivered >= 5;
                     if (paedsNoAmio) {
                         if (state.shocksDelivered >= 3) li('text-sky-700 font-bold', 'Hypothermia &lt; 30 °C: no amiodarone until &gt; 30 °C');
-                    } else if (state.shocksDelivered >= 3 && state.counts.amiodarone === 0) li('text-orange-600 font-black text-2xl', `Give amiodarone ${state.mode === 'ADULT' ? '300 mg' : paedsAmio}${hypoSevere ? ' <span class="font-semibold text-lg">(loading dose; no further doses until &gt; 30 °C)</span>' : ''}`);
-                    else if (!hypoSevere && amio2Due && state.counts.amiodarone === 1) li('text-orange-600 font-black text-2xl', `Give amiodarone ${state.mode === 'ADULT' ? '150 mg' : (state.wetflag ? `${paedsAmio2(state.wetflag)} mg` : '5 mg/kg (max 150 mg)') + ' (2nd dose)'}${paedsAmio8 ? ' <span class="font-semibold text-lg">(hypothermia 30–35 °C: 8 min after 1st dose)</span>' : ''}`);
+                    } else if (state.shocksDelivered >= 3 && state.counts.amiodarone === 0) li('text-orange-600 font-black text-2xl', `Give amiodarone ${state.mode === 'ADULT' ? '300 mg' : paedsAmio}${hypoSev ? ' <span class="font-semibold text-lg">(loading dose; no further doses until &gt; 30 °C)</span>' : ''}`);
+                    else if (!hypoSev && amio2Due && state.counts.amiodarone === 1) li('text-orange-600 font-black text-2xl', `Give amiodarone ${state.mode === 'ADULT' ? '150 mg' : (state.wetflag ? `${paedsAmio2(state.wetflag)} mg` : '5 mg/kg (max 150 mg)') + ' (2nd dose)'}${paedsAmio8 ? ' <span class="font-semibold text-lg">(hypothermia 30–35 °C: 8 min after 1st dose)</span>' : ''}`);
                 }
                 if (state.mode === 'ADULT' && state.currentRhythm === 'SHOCKABLE' && state.shocksDelivered >= 3) {
                     li('text-blue-600 font-semibold', 'Consider changing pad position (e.g. anterior–posterior)');
                 }
-                if (sc['hypothermia-severe'] && state.currentRhythm === 'SHOCKABLE' && state.shocksDelivered >= 3) {
+                if (hypoSevere() && state.currentRhythm === 'SHOCKABLE' && state.shocksDelivered >= 3) {
                     li('text-sky-700 font-bold', 'Hypothermia < 30 °C: no further shocks until > 30 °C');
                 }
                 if (state.mode === 'PAEDS' && state.counts.ett > 0) li('text-slate-600', 'Tube problems? DOPE (Displacement, Obstruction, Pneumothorax, Equipment)');
                 // RCUK 2025 special circumstances: prepare early, perform resuscitative hysterotomy as soon as possible.
                 // Local decision (Nov 2026): deliver as soon as possible after the 2nd CPR cycle.
-                if (sc.pregnancy) li('text-pink-700 font-bold', state.cycleCount >= 3
+                if (sc.pregnancy && !stepDone('pregnancy', 'hysterotomy')) li('text-pink-700 font-bold', state.cycleCount >= 3
                     ? `Pregnancy: no ROSC after 2 cycles – resuscitative hysterotomy now, deliver as soon as possible (T+${formatTime(arrestSeconds(now))})`
                     : `Pregnancy: prepare for resuscitative hysterotomy now – deliver as soon as possible after the 2nd cycle if no ROSC (T+${formatTime(arrestSeconds(now))})`);
-                if (sc.pe) li('text-slate-700', state.mode === 'PAEDS'
-                    ? `PE: consider thrombolysis, e.g. alteplase ${esc(kgRange(0.3, 0.5, 'mg', 50))} IV over 2 min`
-                    : 'PE: if thrombolysed, continue CPR 60–90 min');
+                if (sc.pe && state.mode === 'PAEDS') li('text-slate-700', `PE: consider thrombolysis, e.g. alteplase ${esc(kgRange(0.3, 0.5, 'mg', 50))} IV over 2 min`);
+                pathwayConsiderations(li, now);
             }
             if (hasAdvancedAirway() && state.airwayCycle !== null && state.cycleCount - state.airwayCycle <= 1) {
                 li('text-slate-700', 'Confirm airway with waveform capnography');
             }
-            const shown = ['hypothermia-severe', 'hypothermia-moderate', 'pregnancy', 'pe'];
-            const others = specialCircumstances.filter(s => sc[s.id] && !shown.includes(s.id)).map(s => s.name);
-            if (others.length) li('text-amber-700', `Special circumstances: ${others.join(', ')} (see Special Circs tab)`);
 
             if (!items.length) return '';
             return `
@@ -1083,7 +1500,10 @@
 
             if (state.mode === 'ADULT') {
                 const amioNext = state.counts.amiodarone === 0 ? '300 mg' : '150 mg';
-                html += drugBtn('adrenaline', 'Adrenaline 1 mg', 'bg-purple-500 hover:bg-purple-600', 'Adrenaline 1mg', '');
+                const w = pathKg();
+                if (adrMod() === 'last') html += drugBtn('adrenaline', `Adrenaline reduced dose (1 mcg/kg or less${w ? `: ${w} mcg or less` : ''})`, 'bg-purple-500 hover:bg-purple-600', 'Adrenaline ≤1mcg/kg', w ? `(≤ ${w} mcg, not 1 mg)` : '(not 1 mg)');
+                else if (adrMod() === 'cs') html += drugBtn('adrenaline', 'Adrenaline 0.05–0.1 mg (reduced dose)', 'bg-purple-500 hover:bg-purple-600', 'Adrenaline 0.05–0.1mg', '(cardiac surgery)');
+                else html += drugBtn('adrenaline', 'Adrenaline 1 mg', 'bg-purple-500 hover:bg-purple-600', 'Adrenaline 1mg', '');
                 html += drugBtn('amiodarone', `Amiodarone ${amioNext}`, 'bg-orange-500 hover:bg-orange-600', 'Amiodarone', `next: ${amioNext}`);
                 html += drugBtn('fluids', 'Fluid 500 ml', 'bg-blue-500 hover:bg-blue-600', 'Fluid 500ml', '', true);
             } else if (state.mode === 'PAEDS' && state.wetflag) {
@@ -1109,6 +1529,17 @@
                 html += drugBtn('fluids', `Volume ${d.fluids} ml (10 ml/kg)`, 'bg-blue-500 hover:bg-blue-600', `Volume ${d.fluids}ml`, '(10ml/kg)');
                 html += drugBtn('glucose', `Glucose 10% ${d.glucose} ml (2 ml/kg)`, 'bg-yellow-500 hover:bg-yellow-600', `Glucose ${d.glucose}ml`, '(10%, 2ml/kg, if low)', true);
             }
+            // Buttons for the active special circumstance pathways (the same ticks as on the pathway card)
+            if (state.mode !== 'NEO') activeCircs().forEach(sc => {
+                if (circUsesPaeds(sc)) return;
+                const steps = circSteps(sc).filter(st => st.btn);
+                if (!steps.length) return;
+                html += `<div class="col-span-2 text-[11px] font-bold uppercase tracking-wide text-amber-800 mt-1 -mb-1">${esc(sc.name)}</div>`;
+                html += steps.map(st => {
+                    const n = stepTimes(sc.id, st.id).length, full = stepFull(sc.id, st);
+                    return `<button data-path-step="${sc.id}:${st.id}" ${full ? 'disabled' : ''} class="relative w-full font-semibold py-1.5 px-2 rounded-lg shadow-sm text-xs leading-tight border ${n ? 'bg-green-100 border-green-500 text-green-900' : 'bg-amber-100 hover:bg-amber-200 border-amber-400 text-amber-900'}">${n ? '✓ ' : ''}${esc(st.btn)}${st.repeat ? ` <span class="font-bold">${n}/${st.repeat}</span>` : ''}</button>`;
+                }).join('');
+            });
             interventionsButtonsGrid.innerHTML = html;
         };
 
@@ -1172,6 +1603,11 @@
                                 ${neoResultsHtml()}
                             </div>` : ''}
 
+                            ${mode !== 'NEO' ? `
+                            <button id="start-circs-btn" data-action="open-circs" class="w-full mb-3 lg:mb-4 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-400 font-bold py-2 px-4 rounded-lg text-base flex flex-wrap items-center justify-center gap-x-2">
+                                <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+                                ${activeCircs().length ? `Special circumstance: ${esc(activeCircs().map(c => c.name).join(', '))} <span class="font-normal underline">change</span>` : 'Special circumstance? <span class="font-normal">(drowning, trauma, pregnancy, hypothermia…)</span>'}
+                            </button>` : ''}
                             <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 lg:gap-4">
                                 <button id="start-arrest-btn" data-action="start" class="w-full bg-slate-800 hover:bg-slate-900 text-white font-bold py-3 px-4 rounded-lg text-lg lg:text-xl shadow-lg flex items-center justify-center">
                                     <i data-lucide="play" class="mr-2"></i> ${mode === 'NEO' ? 'Start Resuscitation (Time 00:00)' : 'Start New Arrest (Time 00:00)'}
@@ -1258,7 +1694,7 @@
                                 </div>
                             </div>`;
                     } else {
-                        const hypoNoShock = state.specialCircs['hypothermia-severe'] && state.shocksDelivered >= 3;
+                        const hypoNoShock = hypoSevere() && state.shocksDelivered >= 3;
                         content = `
                             <div class="text-center">
                                 <h2 class="text-2xl font-bold text-yellow-500 flex items-center justify-center mb-6"><i data-lucide="alert-triangle" class="mr-2"></i>Assess Rhythm</h2>
@@ -1301,17 +1737,34 @@
                             ? `<p class="text-xl text-slate-600 mb-6">Energy: <strong>refractory VF/pVT (from the 5th shock) – increase stepwise up to ${state.wetflag ? `${paedsEnergyMax(state.wetflag)} J (8 J/kg, max 360 J)` : '8 J/kg (max 360 J)'}</strong><span class="block text-base">1st shock was ${state.wetflag ? esc(state.wetflag.energyText) : '4 J/kg'}</span></p>`
                             : `<p class="text-xl text-slate-600 mb-6">Energy: <strong>${state.wetflag ? esc(state.wetflag.energyText) : '4 J/kg'}</strong></p>`;
                     }
-                    const hypoWarn = state.specialCircs['hypothermia-severe'] && state.shocksDelivered >= 3;
+                    const hypoWarn = hypoSevere() && state.shocksDelivered >= 3;
                     content = `
                         <div class="text-center h-full flex flex-col justify-start pt-4">
                             <h2 class="text-3xl font-bold text-red-500 mb-2">Shockable Rhythm</h2>
                             ${energyHtml}
                             ${hypoWarn ? '<p class="mb-4 p-3 bg-sky-50 border-4 border-sky-400 rounded-xl text-sky-900 text-xl font-bold">Hypothermia &lt; 30 °C: 3 shocks already given – delay further shocks until &gt; 30 °C</p>' : ''}
                             <button id="deliver-shock-btn" data-action="shock" class="w-full bg-red-600 hover:bg-red-700 text-white font-black py-8 px-4 rounded-xl text-2xl shadow-xl flex items-center justify-center animate-pulse">
-                                <i data-lucide="zap" class="w-8 h-8 mr-2"></i> Deliver Shock ${state.shocksDelivered + 1}
+                                <i data-lucide="zap" class="w-8 h-8 mr-2"></i> Deliver Shock ${state.counts.shocks + 1}
                             </button>
+                            ${stackEligible() ? `<p id="stack-note" class="mt-3 p-2 bg-amber-50 border-2 border-amber-400 rounded-lg text-amber-900 text-base font-semibold">${esc(stackedCirc().name)}: up to 3 consecutive shocks for initial VF/pVT. After this shock the app asks whether to shock again before CPR.</p>` : ''}
                             <p class="text-base text-slate-600 mt-4 max-w-lg mx-auto">Pad placement (RCUK 2025): sternal pad below right clavicle; lateral pad mid-axillary line, directly under the armpit (V6 position).</p>
                             <button data-action="shock-back" class="mt-4 text-sm text-slate-500 hover:text-slate-700 underline">Not shocked – back to rhythm check</button>
+                        </div>`;
+                    break;
+                }
+
+                case 'STACKED': {
+                    const n = state.stack ? state.stack.n : 1;
+                    content = `
+                        <div class="text-center pt-4">
+                            <h2 class="text-3xl font-bold text-red-500 mb-2">Stacked shocks</h2>
+                            <p class="text-xl text-slate-700 mb-1">Shock ${n} of up to 3 delivered.</p>
+                            <p class="text-base text-slate-600 mb-4">Check the rhythm at once. Counted together as the first shock for adrenaline and amiodarone (RCUK 2025 ALS).</p>
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <button id="stack-shock-btn" data-action="stack-shock" class="bg-red-600 hover:bg-red-700 text-white font-black py-6 px-4 rounded-xl text-xl shadow-xl">Still VF / pVT – deliver shock ${n + 1} of 3</button>
+                                <button id="stack-cpr-btn" data-action="stack-cpr" class="bg-slate-700 hover:bg-slate-800 text-white font-bold py-6 px-4 rounded-xl text-xl shadow-md">Rhythm changed or not shocking again – start CPR</button>
+                            </div>
+                            <button id="assess-rosc-btn" data-action="rosc" class="mt-4 w-full bg-green-500 hover:bg-green-600 text-white font-bold py-3 px-4 rounded-lg shadow-md">Pulse / signs of life – ROSC</button>
                         </div>`;
                     break;
                 }
@@ -1335,12 +1788,12 @@
                         <div class="text-center flex flex-col h-full justify-between">
                             <div>
                                 <p class="text-xl font-semibold text-slate-600">${mode === 'NEO' ? (state.neoPhase === 'VENT' ? 'Ventilation' : 'Compressions in Progress') : 'CPR in Progress'}</p>
-                                <p id="cpr-cycle-timer-large" class="text-8xl sm:text-9xl font-mono font-bold text-green-500 my-6">${formatTime(remaining)}</p>
+                                <p id="cpr-cycle-timer-large" class="${mode !== 'NEO' && activeCircs().length ? 'text-6xl sm:text-7xl my-1 lg:hidden' : 'text-8xl sm:text-9xl my-6'} font-mono font-bold text-green-500">${formatTime(remaining)}</p>
                                 <p class="text-2xl font-bold ${airway || mode === 'NEO' ? 'text-blue-600' : 'text-slate-600'}">${cprText}</p>
                                 ${subText ? `<p class="text-base text-slate-600 mt-1">${subText}</p>` : ''}
                                 <div id="considerations">${lastConsiderations}</div>
                                 ${mode !== 'NEO' ? `
-                                <div id="cpr-causes-box" class="mt-3 text-left bg-indigo-50 px-3 py-2 rounded-lg border border-indigo-200 text-base text-indigo-900">
+                                <div id="cpr-causes-box" class="${activeCircs().length ? 'lg:hidden ' : ''}mt-3 text-left bg-indigo-50 px-3 py-2 rounded-lg border border-indigo-200 text-base text-indigo-900">
                                     <span class="font-bold">Check reversible causes:</span>
                                     <span class="block sm:inline"><strong>4 Hs</strong> hypoxia · hypovolaemia · hyper/hypokalaemia &amp; other metabolic · hypo/hyperthermia</span>
                                     <span class="block"><strong>4 Ts</strong> thrombosis (coronary/pulmonary) · tamponade · toxins · tension pneumothorax</span>
@@ -1397,6 +1850,7 @@
                                 <button data-action="view-summary" class="bg-white px-3 py-1.5 rounded-lg border border-green-300 shadow-sm text-green-700 font-bold hover:bg-green-100">View &amp; Copy Resus Record</button>
                             </div>
                             <div class="text-left space-y-2">
+                                ${pathwayRoscHtml()}
                                 ${body}
                             </div>
                         </div>`;
@@ -1418,6 +1872,15 @@
                             <button data-action="undo-end" class="mt-3 text-xs text-slate-400 hover:text-slate-600 underline">Ended by mistake? Resume this record</button>
                         </div>`;
                     break;
+            }
+            if (['ASSESS_RHYTHM', 'SHOCKABLE', 'STACKED', 'PERFORMING_CPR'].includes(state.currentStep)) {
+                const banner = pathwayBannerHtml();
+                // On laptop screens the strip takes its height out of the guidance panel instead of pushing it off screen
+                // During CPR the strip sits above the prompts; at a rhythm check or shock it goes below, so those buttons stay first
+                const below = state.currentStep !== 'PERFORMING_CPR';
+                if (banner) content = below
+                    ? `<div>${content}<div class="mt-3">${banner}</div></div>`
+                    : `<div class="lg:flex lg:flex-col lg:h-full">${banner}<div class="lg:flex-1 lg:min-h-0">${content}</div></div>`;
             }
             guidanceContent.innerHTML = content;
             alertShown = '?'; // unknown: the next tick re-applies (or clears) the countdown colours on the freshly drawn page
@@ -1589,17 +2052,20 @@
             // Sub-line: adrenaline status (and nothing else, to keep the timer uncluttered)
             const adr = adrenalineStatus(now);
             let sub = '';
-            if (adr.due) {
+            const adrLoud = adr.due && !traumaAdult();
+            if (adr.due && !adrLoud) {
+                sub = `Adrenaline due${adr.count > 0 ? ` (×${adr.count} given)` : ''} – reversible causes first`;
+            } else if (adr.due) {
                 sub = adr.count > 0 ? `ADRENALINE DUE (×${adr.count} given)` : 'ADRENALINE DUE';
             } else if (state.startTime && adr.count > 0) {
                 sub = `Adrenaline ×${adr.count}` + (adr.preArrival ? ' (pre-arrival)' : (adr.since !== null ? ` · last ${formatTime(adr.since)} ago` : ''));
             }
             timerSubline.textContent = sub;
             timerSubline.classList.toggle('hidden', !sub);
-            timerSubline.classList.toggle('bg-purple-600', adr.due);
-            timerSubline.classList.toggle('text-white', adr.due);
-            timerSubline.classList.toggle('text-xl', adr.due);
-            timerSubline.classList.toggle('text-slate-600', !adr.due);
+            timerSubline.classList.toggle('bg-purple-600', adrLoud);
+            timerSubline.classList.toggle('text-white', adrLoud);
+            timerSubline.classList.toggle('text-xl', adrLoud);
+            timerSubline.classList.toggle('text-slate-600', !adrLoud);
 
             if (state.currentStep === 'PERFORMING_CPR') {
                 const html = buildConsiderations(now);
@@ -1636,12 +2102,19 @@
         // ---------------------------------------------------------------------------
         const weightLog = () => {
             if (state.patientWeight) addLog(`Weight: ${state.patientWeight} kg (${state.weightSource || 'entered'})`);
+            activeCircs().forEach(sc => addLog(`Special circumstance pathway started: ${sc.name} (chosen before the start)`));
+            if (hypoBand()) addLog(state.hypo.temp !== null ? `Hypothermia: core temperature ${state.hypo.temp} °C – ${HYPO_RULE[state.hypo.band]}` : `Hypothermia: temperature not measured, estimated ${HYPO_BAND_LABEL[state.hypo.band]} – ${HYPO_RULE[state.hypo.band]}`, { type: 'intervention', key: 'temp' });
+            if (state.mode === 'ADULT' && state.pathWeight && activeCircs().some(sc => sc.weight)) addLog(`Weight for pathway doses: ${state.pathWeight} kg (entered)`, { type: 'weight' });
         };
 
         const beginEpisode = () => {
             const keep = { patientWeight: state.patientWeight, patientAge: state.patientAge, weightSource: state.weightSource, wetflag: state.wetflag };
             const mode = state.mode;
-            state = { ...newState(mode), ...keep };
+            // Special circumstances chosen on the start screen (e.g. from a pre-alert) carry into the record
+            const chosen = mode === 'NEO' ? [] : activeCircs().map(c => c.id);
+            const pathKeep = { hypo: chosen.includes('hypothermia') ? state.hypo : null, pathWeight: mode === 'ADULT' ? state.pathWeight : null };
+            state = { ...newState(mode), ...keep, ...pathKeep };
+            chosen.forEach(id => { state.specialCircs[id] = true; });
             weightEditOpen = false;
             pendingRestore = null;
             state.isArrestActive = true;
@@ -1701,8 +2174,34 @@
             }
         };
 
+        // Stacked shocks (after cardiac surgery, catheter laboratory): only for initial VF/pVT, once per record.
+        // RCUK 2025 ALS: "the initial stacked shocks should be counted as the first shock in the ALS algorithm".
+        const stackEligible = () => !!stackedCirc() && !state.stackUsed && !state.stack && state.shocksDelivered === 0 && state.counts.shocks === 0;
+        const handleStackEnd = () => {
+            if (state.currentStep !== 'STACKED') return;
+            state.stack = null;
+            handleStartCpr();
+        };
+        const handleStackShock = () => {
+            if (state.currentStep !== 'STACKED' || !state.stack || state.stack.n >= 3) return;
+            state.stack.n++;
+            state.counts.shocks++;
+            addLog(`Shock ${state.counts.shocks} delivered (stacked shock ${state.stack.n} of up to 3${state.shockEnergy ? `, ${state.shockEnergy} J` : ''})`, { type: 'shock' });
+            if (state.stack.n >= 3) { state.stack = null; handleStartCpr(); } else updateUI();
+        };
+
         const handleDeliverShock = () => {
             if (state.currentStep !== 'SHOCKABLE') return;
+            if (stackEligible()) {
+                state.stack = { n: 1 };
+                state.stackUsed = true;
+                state.shocksDelivered++;
+                state.counts.shocks++;
+                addLog(`Shock 1 delivered (stacked shock 1 of up to 3${state.shockEnergy ? `, ${state.shockEnergy} J` : ''}; ${stackedCirc().name})`, { type: 'shock' });
+                state.currentStep = 'STACKED';
+                updateUI();
+                return;
+            }
             state.shocksDelivered++;
             state.counts.shocks++;
             let energy = '';
@@ -1710,7 +2209,7 @@
             else if (state.mode === 'PAEDS') energy = state.shocksDelivered >= 5
                 ? ` (refractory VF/pVT, from the 5th shock: stepwise up to ${state.wetflag ? `${paedsEnergyMax(state.wetflag)} J / ` : ''}8 J/kg, max 360 J)`
                 : (state.wetflag ? ` (${state.wetflag.energyText})` : ' (4 J/kg)');
-            addLog(`Shock ${state.shocksDelivered} delivered${energy}`, { type: 'shock' });
+            addLog(`Shock ${state.counts.shocks} delivered${energy}${state.counts.shocks !== state.shocksDelivered ? ` – shock ${state.shocksDelivered} for adrenaline and amiodarone timing (stacked shocks count as one)` : ''}`, { type: 'shock' });
             handleStartCpr();
         };
 
@@ -1732,6 +2231,7 @@
         const handleRosc = () => {
             if (!state.isArrestActive || state.outcome !== 'ONGOING') return;
             state.roscTimes.push(Date.now());
+            state.stack = null;
             state.outcome = 'ROSC';
             state.isCprInProgress = false;
             state.cycleEndsAt = null;
@@ -1756,9 +2256,11 @@
         const handleEndArrest = async () => {
             if (!state.isArrestActive) return;
             const inRosc = state.outcome === 'ROSC';
+            // Pathways that advise prolonged resuscitation say so before the outcome is recorded
+            const reminders = inRosc || state.mode === 'NEO' ? [] : activeCircs().map(sc => typeof sc.endReminder === 'function' ? sc.endReminder() : (circUsesPaeds(sc) ? '' : sc.endReminder)).filter(Boolean);
             const choice = await showDialog({
                 title: 'End this resuscitation episode?',
-                message: inRosc ? 'The patient currently has ROSC. Choose the outcome to record.' : 'Resuscitation is in progress. Choose the outcome to record.',
+                html: `<p>${inRosc ? 'The patient currently has ROSC. Choose the outcome to record.' : 'Resuscitation is in progress. Choose the outcome to record.'}</p>${reminders.length ? `<div id="end-reminders" class="mt-3 p-3 bg-amber-50 border-2 border-amber-400 rounded-lg text-amber-900 font-semibold text-left space-y-1">${reminders.map(r => `<p>${esc(r)}</p>`).join('')}</div>` : ''}`,
                 buttons: inRosc ? [
                     { label: 'ROSC – care handed over', value: 'ROSC', cls: 'bg-green-600 hover:bg-green-700 text-white' },
                     { label: 'Patient died', value: 'DIED', cls: 'bg-slate-700 hover:bg-slate-800 text-white' },
@@ -1900,6 +2402,17 @@
         const recordEntries = () => state.log.filter(e => ['drug', 'shock', 'airway', 'intervention'].includes(e.type));
         const initialRhythm = () => (state.log.find(e => e.type === 'rhythm') || {}).rhythm || '';
 
+        // Active pathways for the record: each action with its time, and the actions not ticked
+        const circRecord = () => state.mode === 'NEO' ? [] : activeCircs().map(sc => {
+            const steps = circSteps(sc).filter(st => !st.rule);
+            const band = sc.id === 'hypothermia' && hypoBand() ? ` (${state.hypo.temp !== null ? `${state.hypo.temp} °C, ` : 'temperature not measured, estimated '}${HYPO_BAND_LABEL[hypoBand()]})` : '';
+            return {
+                name: sc.name + band,
+                done: steps.filter(st => stepDone(sc.id, st.id)).map(st => `${st.btn || stepText(st)} – ${stepTimes(sc.id, st.id).map(t => formatClock(t)).join(', ')}`),
+                notDone: steps.filter(st => !stepDone(sc.id, st.id)).map(st => st.btn || stepText(st))
+            };
+        });
+
         const timeline = () => {
             const items = [{ label: 'Started', t: state.startTime }];
             state.roscTimes.forEach((t, i) => items.push({ label: state.mode === 'NEO' ? `Stable${i ? ` (${i + 1})` : ''}` : `ROSC${i ? ` (${i + 1})` : ''}`, t }));
@@ -1927,7 +2440,7 @@
 
             const causesTreated = Object.keys(state.reversiblesTreated);
             const causesLikely = Object.keys(state.reversiblesLikely);
-            const circs = specialCircumstances.filter(sc => state.specialCircs[sc.id]).map(sc => sc.name);
+            const circs = circRecord();
             const info = state.mode === 'PAEDS' ? paedsInfoLines() : (state.mode === 'NEO' ? neoInfoLines() : []);
             const entries = recordEntries();
 
@@ -1956,7 +2469,7 @@
                 ${entries.length ? section('Drugs, Shocks &amp; Interventions', `<table class="w-full text-sm">${entries.map(row).join('')}</table>${totals ? `<p class="text-xs text-slate-500 mt-2">Totals: ${totals}</p>` : ''}`) : ''}
                 ${info.length ? section(state.mode === 'NEO' ? 'Patient Info (Neonatal)' : 'Patient Info (Paediatric – WETFLAG)', `<div class="text-sm text-slate-600 space-y-1">${info.map(l => `<div>${esc(l)}</div>`).join('')}</div>`) : ''}
                 ${causesTreated.length || causesLikely.length ? section('Reversible Causes', `<div class="text-sm text-slate-600 space-y-1">${causesLikely.length ? `<div><strong>Likely:</strong> ${esc(causesLikely.join(', '))}</div>` : ''}${causesTreated.length ? `<div><strong>Treated:</strong> ${esc(causesTreated.join(', '))}</div>` : ''}</div>`) : ''}
-                ${circs.length ? section('Special Circumstances', `<div class="text-sm text-slate-600">${esc(circs.join(', '))}</div>`) : ''}
+                ${circs.length ? section('Special Circumstances', `<div id="summary-circs" class="text-sm text-slate-600 space-y-2">${circs.map(c => `<div><p class="font-bold text-slate-700">${esc(c.name)}</p>${c.done.length ? `<p><strong>Done:</strong> ${esc(c.done.join('; '))}</p>` : ''}${c.notDone.length ? `<p><strong>Not ticked:</strong> ${esc(c.notDone.join('; '))}</p>` : ''}</div>`).join('')}</div>`) : ''}
                 ${state.notes.trim() ? section('Handover / Notes', `<div class="text-sm text-slate-600 whitespace-pre-wrap">${esc(state.notes.trim())}</div>`) : ''}
                 ${section('Full Event Log', `<div class="summary-log bg-slate-50 p-2 rounded border border-slate-200 max-h-64 overflow-y-auto"><table class="w-full text-xs">${state.log.map(row).join('')}</table></div>`)}
             `;
@@ -1998,8 +2511,15 @@
                 if (likely.length) L.push(`Likely: ${likely.join(', ')}`);
                 if (treated.length) L.push(`Treated: ${treated.join(', ')}`);
             }
-            const circs = specialCircumstances.filter(sc => state.specialCircs[sc.id]).map(sc => sc.name);
-            if (circs.length) L.push('', `SPECIAL CIRCUMSTANCES: ${circs.join(', ')}`);
+            const circs = circRecord();
+            if (circs.length) {
+                L.push('', 'SPECIAL CIRCUMSTANCES');
+                circs.forEach(c => {
+                    L.push(c.name);
+                    c.done.forEach(d => L.push(`  Done: ${d}`));
+                    c.notDone.forEach(d => L.push(`  Not ticked: ${d}`));
+                });
+            }
             if (state.notes.trim()) L.push('', 'HANDOVER / NOTES', state.notes.trim());
             L.push('', 'FULL EVENT LOG');
             state.log.forEach(e => L.push(line(e)));
@@ -2039,6 +2559,15 @@
             if (!s) return;
             const { savedAt, ...rest } = s;
             state = { ...newState(s.mode), ...rest, counts: { ...blankCounts(), ...s.counts }, details: { ...blankDetails(), ...(s.details || {}) } };
+            // Records saved before the pathways: the two hypothermia cards become the one temperature-driven pathway
+            const old = state.specialCircs || {};
+            if (old['hypothermia-severe'] || old['hypothermia-moderate']) {
+                state.hypo = { band: old['hypothermia-severe'] ? 'severe' : 'moderate', temp: null, t: state.startTime };
+                delete old['hypothermia-severe']; delete old['hypothermia-moderate'];
+                old.hypothermia = true;
+            }
+            Object.keys(old).forEach(id => { if (!circById(id)) delete old[id]; });
+            state.pathSteps = state.pathSteps || {};
             pendingRestore = null;
             handoverNotes.value = state.notes || '';
             applyProtocolStyling();
@@ -2128,6 +2657,10 @@
                     handleStartCpr('CPR');
                     break;
                 case 'rosc': handleRosc(); break;
+                case 'open-circs': case 'path-open': setMainActiveTab(specialCircsTab); break;
+                case 'path-tick': tickStep(b.dataset.circId, b.dataset.step); break;
+                case 'stack-shock': handleStackShock(); break;
+                case 'stack-cpr': handleStackEnd(); break;
                 case 'view-summary': openSummaryModal(); break;
                 case 'copy-record': copyFullRecord(b); break;
                 case 'print-record': printRecord(); break;
@@ -2199,13 +2732,19 @@
             const button = e.target.closest('button');
             if (!button || button.disabled) return;
 
+            if (button.dataset.pathStep) {
+                const [cid, sid] = button.dataset.pathStep.split(':');
+                tickStep(cid, sid);
+                return;
+            }
+
             if (button.dataset.drug) {
                 const drug = button.dataset.drug;
                 const drugName = button.dataset.drugName || drug;
                 if (drug === 'adrenaline') {
                     const prev = lastAdrenalineTime();
                     const interval = adrenalineInterval();
-                    const hypoSecond = state.mode === 'PAEDS' && state.specialCircs['hypothermia-severe'] && state.counts.adrenaline > 0;
+                    const hypoSecond = state.mode === 'PAEDS' && hypoSevere() && state.counts.adrenaline > 0;
                     state.counts.adrenaline++;
                     addLog(`${drugName} given`, { type: 'drug', key: drug });
                     if (hypoSecond) {
@@ -2320,64 +2859,249 @@
             } else {
                 if (checked) state.reversiblesLikely[name] = true; else delete state.reversiblesLikely[name];
                 addLog(checked ? `Likely cause identified: ${name}` : `Likely cause deselected: ${name}`);
+                if (checked) offerPathwaysFor(name);
             }
         });
 
-        // Special circumstances
-        const circGuidance = (sc) => {
-            if (state.mode === 'NEO') {
-                return '<span class="block text-xs font-semibold text-pink-700 mt-2">Not part of the RCUK newborn life support (NLS) algorithm</span><p class="text-lg text-slate-800 font-medium mt-1 leading-snug break-words">No adult or paediatric doses shown. Follow NLS and seek senior neonatal help.</p>';
-            }
-            if (state.mode === 'PAEDS' && sc.paeds) {
-                const tag = '<span class="block text-xs font-semibold text-teal-700 mt-2">Paediatric – RCUK 2025 PLS</span>';
-                const note = sc.kg && !state.wetflag ? ' Enter the weight for calculated doses.' : '';
-                return `${tag}<p class="text-lg text-slate-800 font-medium mt-1 leading-snug break-words">${esc(sc.paeds() + note)}</p>`;
-            }
-            if (state.mode === 'PAEDS' && sc.paedsAdult) {
-                const tag = '<span class="block text-xs font-semibold text-amber-700 mt-2">Adult guidance – no separate RCUK paediatric guidance</span>';
-                return `${tag}<p class="text-lg text-slate-800 font-medium mt-1 leading-snug break-words">${esc(sc.guidance)}</p>`;
-            }
-            return `<p class="text-lg text-slate-800 font-medium mt-2 leading-snug break-words">${esc(sc.guidance)}</p>`;
+        // Special circumstances: chooser and pathway cards
+        const CAUSE_OFFERS = () => {
+            const map = {};
+            specialCircumstances.forEach(sc => (sc.causes || []).forEach(c => { (map[c] = map[c] || []).push(sc); }));
+            return map;
         };
+        const updateCircTab = () => {
+            const n = state.mode === 'NEO' ? 0 : activeCircs().length;
+            const badge = $('circ-count');
+            badge.textContent = n;
+            badge.classList.toggle('hidden', !n);
+        };
+        const afterPathChange = () => {
+            renderSpecialCircs();
+            renderInterventionButtons();
+            renderGuidance();
+            save();
+            tick();
+        };
+
+        const pathStepKey = (cid, sid) => `p:${cid}:${sid}`;
+        window.tickStep = (cid, sid) => {
+            const sc = circById(cid);
+            if (!sc || !state.specialCircs[cid]) return;
+            if (!state.isArrestActive) { showToast('Actions can be ticked once the arrest has started'); return; }
+            const st = circSteps(sc).find(s => s.id === sid);
+            if (!st || st.rule || stepFull(cid, st)) return;
+            const times = stepTimes(cid, sid);
+            if (!state.pathSteps[cid]) state.pathSteps[cid] = {};
+            state.pathSteps[cid][sid] = [...times, Date.now()];
+            const what = st.log ? (typeof st.log === 'function' ? st.log() : st.log) : stepText(st);
+            addLog(`${sc.name}: ${what}${st.repeat ? ` (${times.length + 1} of up to ${st.repeat})` : ''}`, { type: 'intervention', key: pathStepKey(cid, sid) });
+            afterPathChange();
+        };
+        window.untickStep = (cid, sid) => {
+            const times = stepTimes(cid, sid);
+            if (!times.length || !state.isArrestActive) return;
+            state.pathSteps[cid][sid] = times.slice(0, -1);
+            const voided = voidLast(pathStepKey(cid, sid));
+            addLog(`Correction: ${voided ? voided.message : sid} – entered in error`, { type: 'correction' });
+            afterPathChange();
+        };
+
+        // Core temperature entered on a pathway card. Hypothermia: the temperature sets which rules apply.
+        const hypoBandFor = t => t < 30 ? 'severe' : (t < 35 ? 'moderate' : 'normal');
+        const HYPO_RULE = { severe: 'below 30 °C rules apply', moderate: '30–35 °C rules apply', normal: '35 °C or above: standard drug and shock protocols' };
+        window.setCircTemp = (cid, val) => {
+            const t = parseFloat(val);
+            if (isNaN(t) || t < 10 || t > 45) { showToast('Enter a core temperature between 10 and 45 °C'); return; }
+            const temp = +t.toFixed(1);
+            if (cid === 'hypothermia') {
+                const band = hypoBandFor(temp);
+                state.hypo = { band, temp, t: Date.now() };
+                if (state.startTime) addLog(`Hypothermia: core temperature ${temp} °C – ${HYPO_RULE[band]}`, { type: 'intervention', key: 'temp' });
+            } else if (state.startTime) {
+                addLog(`${circById(cid).name}: core temperature ${temp} °C`, { type: 'intervention', key: 'temp' });
+            }
+            if (state.isArrestActive && !stepDone(cid, 'temp') && !circUsesPaeds(circById(cid))) {
+                if (!state.pathSteps[cid]) state.pathSteps[cid] = {};
+                state.pathSteps[cid].temp = [Date.now()];
+            }
+            afterPathChange();
+        };
+        window.setHypoEstimate = (band) => {
+            if (!HYPO_RULE[band]) return;
+            state.hypo = { band, temp: null, t: Date.now() };
+            if (state.startTime) addLog(`Hypothermia: temperature not measured, estimated ${HYPO_BAND_LABEL[band]} – ${HYPO_RULE[band]}`, { type: 'intervention', key: 'temp' });
+            afterPathChange();
+        };
+        // Adult weight for the weight-based pathway doses (lipid emulsion, dantrolene, reduced adrenaline)
+        window.setPathWeight = (val) => {
+            const w = parseFloat(val);
+            if (isNaN(w) || w < 20 || w > 300) { showToast('Enter an adult weight between 20 and 300 kg'); return; }
+            const before = state.pathWeight;
+            state.pathWeight = +w.toFixed(1);
+            if (state.startTime) addLog(before ? `Weight for pathway doses corrected: ${before} kg → ${state.pathWeight} kg. Doses already given stay as logged` : `Weight for pathway doses: ${state.pathWeight} kg (entered)`, { type: 'weight' });
+            afterPathChange();
+        };
+
+        const stepRowHtml = (sc, st) => {
+            if (st.rule) return `<li class="flex gap-2 text-base text-slate-800 leading-snug"><span class="text-slate-400">•</span><span class="break-words min-w-0">${esc(stepText(st))}</span></li>`;
+            const times = stepTimes(sc.id, st.id);
+            const done = times.length > 0, full = stepFull(sc.id, st);
+            const waits = st.after && !stepDone(sc.id, st.after);
+            const when = done ? `<span class="block text-xs font-mono text-green-800">${times.map(t => `${tPlus(t)} · ${formatClock(t)}`).join(' | ')}${st.repeat ? ` (${times.length} of up to ${st.repeat})` : ''}</span>` : '';
+            return `
+                <li class="flex items-stretch gap-2">
+                    <button type="button" data-step="${st.id}" ${full ? 'disabled' : ''} class="path-step flex-1 min-w-0 text-left rounded-lg border-2 px-3 py-2 text-base font-semibold leading-snug ${done ? 'bg-green-50 border-green-400 text-green-900' : (waits ? 'bg-white border-slate-200 text-slate-500' : 'bg-white border-amber-300 hover:bg-amber-50 text-slate-800')}">
+                        <span class="break-words">${done ? '✓ ' : '☐ '}${esc(stepText(st))}</span>${when}
+                    </button>
+                    ${done ? `<button type="button" data-step-undo="${st.id}" class="shrink-0 text-xs text-slate-500 underline px-1" title="Recorded in error">undo</button>` : ''}
+                </li>`;
+        };
+
+        const circCardHtml = (sc) => {
+            const paeds = circUsesPaeds(sc);
+            const steps = circSteps(sc), changes = circChanges(sc);
+            let tag = '';
+            if (paeds) tag = '<span class="block text-xs font-semibold text-teal-700 mt-1">Paediatric – RCUK 2025 PLS</span>';
+            else if (state.mode === 'PAEDS' && sc.paedsAdult) tag = '<span class="block text-xs font-semibold text-amber-700 mt-1">Adult guidance – no separate RCUK paediatric guidance</span>';
+            const kgNote = state.mode === 'PAEDS' && sc.kg && !state.wetflag ? '<p class="text-sm text-teal-800 mt-1">Enter the weight for calculated doses.</p>' : '';
+            const tempBox = sc.temp ? `
+                <div class="mt-2 p-2 rounded-lg bg-sky-50 border border-sky-200">
+                    <p class="text-sm font-bold text-sky-900">Core temperature${sc.id === 'hypothermia' && state.hypo ? `: ${state.hypo.temp !== null ? `${state.hypo.temp} °C` : 'not measured'} – ${HYPO_RULE[state.hypo.band]}` : ''}</p>
+                    <div class="flex flex-wrap gap-2 mt-1">
+                        <input type="number" data-temp-input="${sc.id}" placeholder="°C" step="0.1" min="10" max="45" class="p-2 border rounded w-24 text-center text-slate-900" aria-label="Core temperature in degrees Celsius">
+                        <button type="button" data-temp-set="${sc.id}" class="bg-sky-600 hover:bg-sky-700 text-white font-bold py-2 px-3 rounded shadow">Set temperature</button>
+                        ${sc.id === 'hypothermia' ? `
+                        <button type="button" data-hypo-estimate="severe" class="bg-white border border-sky-300 text-sky-900 font-semibold py-2 px-3 rounded text-sm">Not measured: below 30 °C</button>
+                        <button type="button" data-hypo-estimate="moderate" class="bg-white border border-sky-300 text-sky-900 font-semibold py-2 px-3 rounded text-sm">Not measured: 30–35 °C</button>` : ''}
+                    </div>
+                </div>` : '';
+            const weightBox = sc.weight && state.mode === 'ADULT' ? `
+                <div class="mt-2 p-2 rounded-lg bg-slate-50 border border-slate-200">
+                    <p class="text-sm font-bold text-slate-700">Weight for calculated doses${state.pathWeight ? `: ${state.pathWeight} kg` : ' (optional – per-kg doses are shown without it)'}</p>
+                    <div class="flex gap-2 mt-1">
+                        <input type="number" data-weight-input placeholder="kg" step="1" min="20" max="300" class="p-2 border rounded w-24 text-center text-slate-900" aria-label="Weight in kilograms">
+                        <button type="button" data-weight-set class="bg-slate-700 hover:bg-slate-800 text-white font-bold py-2 px-3 rounded shadow">Set weight</button>
+                    </div>
+                </div>` : '';
+            const offers = (sc.offers || []).map(circById).filter(o => o && circAvailable(o) && !state.specialCircs[o.id]);
+            return `
+                <div data-circ="${sc.id}" class="special-circ-card w-full text-left p-3 rounded-xl border-2 bg-amber-50 border-amber-400">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="font-black text-lg text-slate-800">${esc(sc.name)}</span>
+                        <span class="flex items-center gap-2">
+                            <span class="bg-amber-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-full">ACTIVE</span>
+                            <button type="button" data-circ-off="${sc.id}" class="text-xs font-bold text-slate-600 underline">Switch off</button>
+                        </span>
+                    </div>
+                    ${tag}${sc.note && !paeds ? `<p class="text-sm text-amber-900 mt-1">${esc(sc.note)}</p>` : ''}${kgNote}${tempBox}${weightBox}
+                    <p class="text-xs font-bold uppercase tracking-wide text-slate-500 mt-2">${paeds ? 'Guidance and actions' : 'Do now'}${state.isArrestActive ? ' – tap to tick and log' : ''}</p>
+                    <ul class="space-y-1.5 mt-1">${steps.map(st => stepRowHtml(sc, st)).join('')}</ul>
+                    ${changes.length ? `
+                    <p class="text-xs font-bold uppercase tracking-wide text-slate-500 mt-3">What changes from the standard algorithm</p>
+                    <ul class="list-disc pl-5 text-base text-slate-800 leading-snug space-y-0.5 mt-1">${changes.map(c => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}
+                    ${offers.length ? `<p class="text-sm mt-3 text-slate-700">Also consider: ${offers.map(o => `<button type="button" data-circ-offer="${o.id}" class="underline font-bold text-amber-800 mr-2">${esc(o.name)}</button>`).join('')}</p>` : ''}
+                    <p class="text-xs text-slate-500 mt-3">Source: ${sc.src.map(k => `<a href="${SRC[k].url}" target="_blank" rel="noopener" class="underline">${esc(SRC[k].label)}</a>`).join(' · ')}</p>
+                </div>`;
+        };
+
         const renderSpecialCircs = () => {
-            const cards = specialCircumstances.map(sc => {
-                const active = !!state.specialCircs[sc.id];
-                const cardClass = active ? 'bg-amber-50 border-amber-400 ring-1 ring-amber-400' : 'bg-white border-slate-200 hover:bg-slate-50';
+            updateCircTab();
+            if (state.mode === 'NEO') {
+                specialCircsContent.innerHTML = `
+                    <div class="text-slate-700">
+                        <h3 class="font-bold text-lg mb-1">Special circumstances</h3>
+                        <span class="block text-xs font-semibold text-pink-700 mt-2">Not part of the RCUK newborn life support (NLS) algorithm</span>
+                        <p class="text-lg text-slate-800 font-medium mt-1 leading-snug break-words">No adult or paediatric pathways are shown in newborn mode. Follow NLS and seek senior neonatal help.</p>
+                    </div>`;
+                return;
+            }
+            // Keep what is being typed when the list is redrawn
+            const typed = [...specialCircsContent.querySelectorAll('input')].map(i => ({ sel: i.dataset.tempInput ? `[data-temp-input="${i.dataset.tempInput}"]` : '[data-weight-input]', circ: (i.closest('[data-circ]') || {}).dataset?.circ, value: i.value, focused: document.activeElement === i }));
+            const active = activeCircs();
+            const groups = CIRC_GROUPS.map(g => {
+                const items = specialCircumstances.filter(sc => sc.group === g && circAvailable(sc) && !state.specialCircs[sc.id]);
+                if (!items.length) return '';
                 return `
-                    <button type="button" data-circ="${sc.id}" class="special-circ-card w-full text-left p-3 rounded-lg border ${cardClass} transition-colors">
-                        <div class="flex items-center justify-between">
-                            <span class="font-bold text-slate-700">${sc.name}</span>
-                            ${active ? '<span class="bg-amber-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-full">ACTIVE</span>' : '<span class="text-xs text-slate-400">Tap to activate</span>'}
-                        </div>
-                        ${active ? circGuidance(sc) : ''}
-                    </button>`;
+                    <p class="text-xs font-bold uppercase tracking-wide text-slate-500 mt-3 mb-1">${g}</p>
+                    <div class="grid grid-cols-2 gap-2">${items.map(sc => `
+                        <button type="button" data-circ="${sc.id}" class="special-circ-card w-full text-left px-3 py-2.5 rounded-lg border bg-white border-slate-300 hover:bg-amber-50 hover:border-amber-400 transition-colors font-bold text-slate-700 leading-tight">${esc(sc.name)}</button>`).join('')}
+                    </div>`;
             }).join('');
             specialCircsContent.innerHTML = `
                 <div class="text-slate-700">
-                    <h3 class="font-bold text-lg mb-1">Special Circumstances (RCUK)</h3>
-                    <p class="text-xs text-slate-500 mb-3">Tap to mark active — logs an event, adapts prompts and adds to the record.</p>
-                    <div class="space-y-2">${cards}</div>
+                    <div class="flex items-center justify-between gap-2">
+                        <h3 class="font-bold text-lg">Special circumstances</h3>
+                        <button type="button" data-circ-back class="bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold py-1.5 px-3 rounded-lg">Back to guidance</button>
+                    </div>
+                    <p class="text-xs text-slate-500 mb-2">Choose one to start its pathway: actions to tick off, changed prompts and extra buttons. It adds to the standard algorithm and does not replace clinical judgement.${state.mode === 'PAEDS' ? ' Pathways with adult-only guidance are not shown in paediatric mode.' : ''}</p>
+                    <div class="space-y-2">${active.map(circCardHtml).join('')}</div>
+                    ${groups}
                 </div>`;
+            typed.forEach(t => {
+                if (!t.value || !t.circ) return;
+                const el = specialCircsContent.querySelector(`[data-circ="${t.circ}"] ${t.sel}`);
+                if (el) { el.value = t.value; if (t.focused) el.focus(); }
+            });
         };
 
         window.toggleSpecialCirc = (id) => {
             const sc = specialCircumstances.find(s => s.id === id);
-            if (!sc) return;
+            if (!sc || !circAvailable(sc)) return;
             if (state.specialCircs[id]) {
                 delete state.specialCircs[id];
-                if (state.startTime) addLog(`Special circumstance cleared: ${sc.name}`);
+                if (state.startTime) addLog(`Special circumstance pathway switched off: ${sc.name}`);
             } else {
                 state.specialCircs[id] = true;
-                if (state.startTime) addLog(`Special circumstance: ${sc.name}`);
+                if (state.startTime) addLog(`Special circumstance pathway started: ${sc.name}`);
             }
-            renderSpecialCircs();
-            save();
-            tick();
+            afterPathChange();
         };
         specialCircsContent.addEventListener('click', (e) => {
-            const card = e.target.closest('.special-circ-card');
-            if (card) toggleSpecialCirc(card.dataset.circ);
+            const t = e.target;
+            if (t.closest('[data-circ-back]')) { setMainActiveTab(guidanceTab); return; }
+            const off = t.closest('[data-circ-off]');
+            if (off) { toggleSpecialCirc(off.dataset.circOff); return; }
+            const offer = t.closest('[data-circ-offer]');
+            if (offer) { if (!state.specialCircs[offer.dataset.circOffer]) toggleSpecialCirc(offer.dataset.circOffer); return; }
+            const card = t.closest('.special-circ-card');
+            if (!card) return;
+            const cid = card.dataset.circ;
+            if (!state.specialCircs[cid]) { toggleSpecialCirc(cid); return; }
+            const undo = t.closest('[data-step-undo]');
+            if (undo) { untickStep(cid, undo.dataset.stepUndo); return; }
+            const step = t.closest('[data-step]');
+            if (step) { tickStep(cid, step.dataset.step); return; }
+            if (t.closest('[data-temp-set]')) { setCircTemp(cid, card.querySelector('[data-temp-input]').value); return; }
+            const est = t.closest('[data-hypo-estimate]');
+            if (est) { setHypoEstimate(est.dataset.hypoEstimate); return; }
+            if (t.closest('[data-weight-set]')) { setPathWeight(card.querySelector('[data-weight-input]').value); return; }
         });
+        specialCircsContent.addEventListener('keydown', (e) => {
+            if (e.key !== 'Enter') return;
+            const card = e.target.closest('.special-circ-card');
+            if (!card) return;
+            if (e.target.dataset.tempInput) setCircTemp(card.dataset.circ, e.target.value);
+            else if ('weightInput' in e.target.dataset) setPathWeight(e.target.value);
+        });
+
+        // A reversible cause ticked as likely: offer the matching pathways (nothing starts by itself)
+        const offerPathwaysFor = async (cause) => {
+            if (state.mode === 'NEO' || !state.isArrestActive) return;
+            const options = (CAUSE_OFFERS()[cause] || []).filter(sc => circAvailable(sc) && !state.specialCircs[sc.id]);
+            if (!options.length) return;
+            const choice = await showDialog({
+                title: 'Start a special circumstance pathway?',
+                message: `${cause} marked as a likely cause. A pathway adds actions to tick off and may change the prompts.`,
+                buttons: [
+                    ...options.map(sc => ({ label: sc.name, value: sc.id, cls: 'bg-amber-500 hover:bg-amber-600 text-white' })),
+                    { label: 'No pathway', value: null }
+                ]
+            });
+            if (choice && !state.specialCircs[choice]) {
+                toggleSpecialCirc(choice);
+                setMainActiveTab(specialCircsTab);
+            }
+        };
 
         // Metronome
         const setMetronomeButton = () => {

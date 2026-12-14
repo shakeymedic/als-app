@@ -323,14 +323,14 @@ for (const file of FILES) {
   p = await fresh();
   await p.click('#start-arrest-btn');
   await p.click('#special-circs-tab');
-  await p.click('[data-circ="hypothermia-severe"]');
+  await p.click('[data-circ="hypothermia"]'); await p.click('[data-hypo-estimate="severe"]');
   await p.click('#guidance-tab');
   await p.click('#rhythm-pea-btn');
   check((await text(p, '#guidance-content')).includes('withhold adrenaline'), 'hypothermia < 30: adrenaline withheld');
   {
     const q = await fresh();
     await q.click('#start-arrest-btn');
-    await q.click('#special-circs-tab'); await q.click('[data-circ="hypothermia-severe"]'); await q.click('#guidance-tab');
+    await q.click('#special-circs-tab'); await q.click('[data-circ="hypothermia"]'); await q.click('[data-hypo-estimate="severe"]'); await q.click('#guidance-tab');
     for (let i = 0; i < 3; i++) { await q.click('#rhythm-vf-btn'); await q.click('#deliver-shock-btn'); if (i < 2) await q.clock.runFor(121000); }
     const hg = await text(q, '#guidance-content');
     check(hg.includes('Give amiodarone 300 mg') && hg.includes('loading dose') && !hg.includes('Give adrenaline'), 'hypothermia < 30 (RCUK 2025): amiodarone loading dose, adrenaline withheld', hg);
@@ -342,8 +342,8 @@ for (const file of FILES) {
     await q.click('button[data-mode="PAEDS"]');
     await q.fill('#input-weight', '20'); await q.locator('#input-weight').blur();
     await q.click('#start-arrest-btn');
-    await q.click('#special-circs-tab'); await q.click('[data-circ="hypothermia-severe"]');
-    const card = await text(q, '[data-circ="hypothermia-severe"]');
+    await q.click('#special-circs-tab'); await q.click('[data-circ="hypothermia"]'); await q.click('[data-hypo-estimate="severe"]');
+    const card = await text(q, '[data-circ="hypothermia"]');
     check(card.includes('Paediatric') && card.includes('single dose of adrenaline (200 mcg') && card.includes('Do not give amiodarone'), 'PLS hypothermia < 30 card: paediatric rules with weight-based dose', card);
     await q.click('#guidance-tab');
     await q.click('#rhythm-pea-btn');
@@ -364,7 +364,7 @@ for (const file of FILES) {
     await q.click('button[data-mode="PAEDS"]');
     await q.fill('#input-weight', '20'); await q.locator('#input-weight').blur();
     await q.click('#start-arrest-btn');
-    await q.click('#special-circs-tab'); await q.click('[data-circ="hypothermia-severe"]'); await q.click('#guidance-tab');
+    await q.click('#special-circs-tab'); await q.click('[data-circ="hypothermia"]'); await q.click('[data-hypo-estimate="severe"]'); await q.click('#guidance-tab');
     for (let i = 0; i < 3; i++) { await q.click('#rhythm-vf-btn'); await q.click('#deliver-shock-btn'); if (i < 2) await q.clock.runFor(121000); }
     const hg = await text(q, '#guidance-content');
     check(!hg.includes('Give amiodarone') && hg.includes('no amiodarone until') && hg.includes('Give adrenaline 200 mcg') && hg.includes('no further shocks'), 'PLS hypothermia < 30 shockable: adrenaline once, no amiodarone, max 3 shocks', hg);
@@ -374,8 +374,8 @@ for (const file of FILES) {
     await q.click('button[data-mode="PAEDS"]');
     await q.fill('#input-weight', '20'); await q.locator('#input-weight').blur();
     await q.click('#start-arrest-btn');
-    await q.click('#special-circs-tab'); await q.click('[data-circ="hypothermia-moderate"]');
-    const card = await text(q, '[data-circ="hypothermia-moderate"]');
+    await q.click('#special-circs-tab'); await q.click('[data-circ="hypothermia"]'); await q.click('[data-hypo-estimate="moderate"]');
+    const card = await text(q, '[data-circ="hypothermia"]');
     check(card.includes('every 8 min (6–10 min)') && card.includes('100 mg') && card.includes('after 8 min'), 'PLS hypothermia 30–35 card: 8-min adrenaline, 2nd amiodarone after 8 min', card);
     await q.click('#guidance-tab');
     for (let i = 0; i < 3; i++) { await q.click('#rhythm-vf-btn'); await q.click('#deliver-shock-btn'); if (i < 2) await q.clock.runFor(121000); }
@@ -398,7 +398,7 @@ for (const file of FILES) {
     // Adult hypothermia 30–35 °C keeps the 6-minute interval
     const q = await fresh();
     await q.click('#start-arrest-btn');
-    await q.click('#special-circs-tab'); await q.click('[data-circ="hypothermia-moderate"]'); await q.click('#guidance-tab');
+    await q.click('#special-circs-tab'); await q.click('[data-circ="hypothermia"]'); await q.click('[data-hypo-estimate="moderate"]'); await q.click('#guidance-tab');
     await q.click('#rhythm-pea-btn'); await q.click('button[data-drug="adrenaline"]');
     await q.clock.runFor(121000); await q.click('#rhythm-pea-btn'); await q.clock.runFor(120000); await q.click('#rhythm-pea-btn');
     await q.clock.runFor(100000);
@@ -430,8 +430,7 @@ for (const file of FILES) {
     check(!all.includes('1mg IV') && !all.includes('ALS doses') && !all.includes('calcium chloride'), 'PLS cards: no adult doses', all);
     check((await text(q, '[data-circ="pregnancy"]')).includes('Adult guidance – no separate RCUK paediatric guidance'), 'PLS pregnancy card labelled as adult guidance');
     await q.click('#guidance-tab'); await q.click('#start-arrest-btn');
-    await q.click('#special-circs-tab'); await q.click('[data-circ="pe"]'); await q.click('[data-circ="pregnancy"]');
-    await q.click('#guidance-tab'); await q.click('#rhythm-pea-btn');
+    await q.click('#rhythm-pea-btn');
     const g = await text(q, '#guidance-content');
     check(g.includes('PE: consider thrombolysis, e.g. alteplase 6–10 mg') && !g.includes('60–90 min'), 'PLS PE prompt: paediatric alteplase dose', g);
     check(g.includes('prepare for resuscitative hysterotomy now – deliver as soon as possible after the 2nd cycle'), 'pregnancy prompt: prepare, deliver after 2nd cycle', g);
@@ -443,11 +442,251 @@ for (const file of FILES) {
   {
     const q = await fresh();
     await q.click('#special-circs-tab'); await q.click('[data-circ="hyperkalaemia"]');
-    check((await text(q, '[data-circ="hyperkalaemia"]')).includes('Insulin 10 units (soluble) + glucose 25 g'), 'adult hyperkalaemia card unchanged');
+    const hk = await text(q, '[data-circ="hyperkalaemia"]');
+    check(hk.includes('soluble insulin 10 units with glucose 25 g') && hk.includes('Calcium chloride 10% 10 ml') && hk.includes('Sodium bicarbonate 50 mmol'), 'adult hyperkalaemia pathway: RCUK 2025 doses', hk);
     await q.click('#guidance-tab'); await q.click('button[data-mode="NEO"]'); await q.click('#special-circs-tab');
-    for (const id of ['hypothermia-severe', 'anaphylaxis', 'pe']) await q.click(`[data-circ="${id}"]`);
     const neo = await text(q, '#special-circs-content');
-    check(neo.includes('Not part of the RCUK newborn life support') && !/\d+ ?(mg|units|mmol|mcg|ml)\b/.test(neo), 'NLS mode: Special Circs cards show no adult or paediatric doses', neo);
+    check(neo.includes('Not part of the RCUK newborn life support') && !/\d+ ?(mg|units|mmol|mcg|ml)\b/.test(neo) && await q.locator('#special-circs-content [data-circ]').count() === 0, 'NLS mode: no pathways and no adult or paediatric doses', neo);
+    check(await q.isHidden('#circ-count'), 'NLS mode: no active-pathway count on the tab');
+  }
+
+  // --- Special circumstance pathways: chooser, tick and log, changed prompts, record
+  {
+    // Chosen on the start screen, before the arrest starts
+    const q = await fresh();
+    await q.click('#start-circs-btn');
+    check(await q.isVisible('#special-circs-content'), 'start screen button opens the pathway chooser');
+    check(await q.locator('#special-circs-content button[data-circ]').count() === 18, 'adult chooser lists all 18 pathways');
+    await q.click('[data-circ="pe"]');
+    check((await text(q, '#circ-count')) === '1' && await q.isVisible('#circ-count'), 'tab shows the number of active pathways');
+    await q.click('[data-circ="pe"] [data-step="lysis"]');
+    check(!(await S(q, () => stepDone('pe', 'lysis'))), 'actions cannot be ticked before the arrest starts');
+    await q.click('#guidance-tab'); await q.click('#start-arrest-btn');
+    check((await log(q)).some(m => m.includes('Special circumstance pathway started: Pulmonary embolism')), 'pathway chosen before the start is logged at the start');
+    await q.click('#rhythm-pea-btn');
+    let g = await text(q, '#guidance-content');
+    check(await q.isVisible('[data-banner="pe"]') && g.includes('Pulmonary embolism: Give a fibrinolytic drug per local protocol, for example alteplase 50 mg IV bolus (European Resuscitation Council 2025)'), 'PE: banner and thrombolysis prompt with the agreed wording', g);
+    check(g.includes('Give adrenaline 1 mg'), 'PE: standard adrenaline unchanged');
+    check((await text(q, '[data-banner="pe"]')).includes('Bedside echocardiography') && !(await text(q, '[data-banner="pe"]')).includes('fibrinolytic'), 'strip does not repeat the action already shown as a large prompt');
+    await q.click('[data-path-step="pe:lysis"]');
+    check((await log(q)).some(m => m === 'Pulmonary embolism: thrombolysis (fibrinolytic drug) given'), 'pathway button beside the drugs logs the action', JSON.stringify(await log(q)));
+    await q.click('[data-banner="pe"] [data-action="path-tick"]');
+    check((await log(q)).some(m => m.startsWith('Pulmonary embolism: Bedside echocardiography')), 'strip Done button logs its action');
+    await q.click('#special-circs-tab'); await q.click('[data-circ="pe"] [data-step-undo="echo"]'); await q.click('#guidance-tab');
+    await q.clock.runFor(61000);
+    g = await text(q, '#guidance-content');
+    check(g.includes('PE: thrombolysis given 01:0') && g.includes('60–90 min') && !g.includes('Give a fibrinolytic'), 'PE: clock since thrombolysis replaces the prompt', g);
+    await q.click('#end-arrest-btn');
+    check((await text(q, '#end-reminders')).includes('thrombolysis was given 1 min ago') , 'End Arrest reminds about 60–90 min after thrombolysis', await text(q, '#app-dialog'));
+    await dialogChoose(q, 'Cancel');
+    await q.click('#special-circs-tab');
+    check((await text(q, '[data-circ="pe"] [data-step="lysis"]')).includes('✓'), 'pathway card shows the action ticked with its time');
+    await q.click('[data-circ="pe"] [data-step-undo="lysis"]');
+    check(await S(q, () => state.log.find(e => e.key === 'p:pe:lysis').voided === true && !stepDone('pe', 'lysis')), 'undo voids the pathway action and keeps it in the record');
+    await q.click('[data-circ="pe"] [data-step="lysis"]');
+    await q.click('[data-circ="pe"] [data-step="echo"]');
+    await q.click('#guidance-tab');
+    await q.click('#end-arrest-btn'); await dialogChoose(q, 'Resuscitation stopped');
+    const sum = await text(q, '#summary-content');
+    check(sum.includes('Pulmonary embolism') && sum.includes('Thrombolysis given') && sum.includes('Not ticked'), 'summary lists the pathway, actions done and not ticked', sum.slice(0, 1500));
+    check(q.errs.length === 0, 'no page errors (PE pathway)', q.errs.join(' | '));
+  }
+  {
+    // Hypothermia: rules follow the entered core temperature
+    const q = await fresh();
+    await q.click('#start-arrest-btn'); await q.click('#special-circs-tab'); await q.click('[data-circ="hypothermia"]');
+    await q.click('#guidance-tab'); await q.click('#rhythm-pea-btn');
+    let g = await text(q, '#guidance-content');
+    check(g.includes('enter the core temperature') && g.includes('Give adrenaline 1 mg'), 'hypothermia without a temperature: asks for it, standard rules meanwhile', g);
+    await q.click('#special-circs-tab');
+    await q.fill('[data-temp-input="hypothermia"]', '60'); await q.click('[data-temp-set="hypothermia"]');
+    check(await S(q, () => state.hypo === null), 'impossible temperature refused');
+    await q.fill('[data-temp-input="hypothermia"]', '27.5'); await q.click('[data-temp-set="hypothermia"]');
+    const card = await text(q, '[data-circ="hypothermia"]');
+    check(card.includes('27.5 °C') && card.includes('below 30 °C rules apply') && card.includes('European Resuscitation Council 2025: a single 1 mg dose of adrenaline may be reasonable below 30 °C'), 'hypothermia 27.5 °C: RCUK rule applied and the European position stated', card);
+    check((await log(q)).some(m => m.includes('core temperature 27.5 °C – below 30 °C rules apply')), 'temperature logged with the rule applied');
+    await q.click('#guidance-tab');
+    g = await text(q, '#guidance-content');
+    check(g.includes('withhold adrenaline') && !g.includes('Give adrenaline'), 'hypothermia 27.5 °C: adrenaline withheld', g);
+    await q.click('#special-circs-tab');
+    await q.fill('[data-temp-input="hypothermia"]', '31'); await q.click('[data-temp-set="hypothermia"]');
+    await q.click('#guidance-tab');
+    g = await text(q, '#guidance-content');
+    check(g.includes('Give adrenaline 1 mg') && (await text(q, '[data-banner="hypothermia"]')).includes('30–35 °C'), 'hypothermia rewarmed to 31 °C: adrenaline prompted again, 30–35 °C rules', g);
+    // combination: hypothermia and PE
+    await q.click('#special-circs-tab'); await q.click('[data-circ="pe"]'); await q.click('#guidance-tab');
+    check(await q.isVisible('[data-banner="hypothermia"]') && await q.isVisible('[data-banner="pe"]') && (await text(q, '#circ-count')) === '2', 'two pathways run together');
+    check(q.errs.length === 0, 'no page errors (hypothermia pathway)', q.errs.join(' | '));
+  }
+  {
+    // Drowning offers hypothermia; 5 ventilations is the urgent first action
+    const q = await fresh();
+    await q.click('#start-arrest-btn'); await q.click('#special-circs-tab'); await q.click('[data-circ="drowning"]');
+    await q.click('[data-circ-offer="hypothermia"]');
+    check(await S(q, () => !!state.specialCircs.drowning && !!state.specialCircs.hypothermia), 'drowning card offers the hypothermia pathway');
+    await q.click('#guidance-tab');
+    check((await text(q, '[data-banner="drowning"]')).includes('Give 5 ventilations with 100% oxygen'), 'drowning: 5 ventilations shown first');
+    await q.click('[data-banner="drowning"] [data-action="path-tick"]');
+    check((await log(q)).includes('Drowning: 5 initial ventilations with 100% oxygen given'), 'drowning: ventilations logged');
+  }
+  {
+    // Local anaesthetic toxicity: reduced adrenaline, lipid emulsion prompts and running total
+    const q = await fresh();
+    await q.click('#start-circs-btn'); await q.click('[data-circ="last"]');
+    await q.fill('[data-weight-input]', '70'); await q.click('[data-weight-set]');
+    await q.click('#guidance-tab'); await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
+    let g = await text(q, '#guidance-content');
+    check(g.includes('1 mcg/kg or less') && g.includes('70 mcg or less') && !g.includes('Give adrenaline 1 mg'), 'LAST: adrenaline 1 mcg/kg or less, not 1 mg', g);
+    check(g.includes('20% lipid emulsion bolus 1.5 ml/kg IV over 1 min = 105 ml at 70 kg'), 'LAST: lipid bolus prompt with the calculated volume', g);
+    await q.click('[data-path-step="last:bolus"]');
+    g = await text(q, '#guidance-content');
+    check(g.includes('start 20% lipid emulsion infusion 15 ml/kg/h = 1050 ml/h at 70 kg'), 'LAST: infusion prompted after the bolus', g);
+    await q.click('[data-path-step="last:infusion"]');
+    check((await log(q)).some(m => m.includes('20% lipid emulsion bolus 1.5 ml/kg IV given = 105 ml at 70 kg (1 of up to 3)')), 'LAST: bolus logged with volume and count');
+    await q.clock.runFor(121000); await q.click('#rhythm-pea-btn'); await q.clock.runFor(121000); await q.click('#rhythm-pea-btn'); await q.clock.runFor(61000);
+    g = await text(q, '#guidance-content');
+    check(g.includes('No ROSC 5 min after the lipid bolus: double the infusion to 30 ml/kg/h and give a further bolus (1 of up to 3 given)'), 'LAST: at 5 min, double the infusion and repeat the bolus', g);
+    check(/20% lipid emulsion so far \(estimate from the logged times\): 2\.[78] ml\/kg of the 12 ml\/kg maximum/.test(g), 'LAST: running total is bolus plus infusion time', g);
+    await q.click('button[data-drug="adrenaline"]');
+    check((await log(q)).some(m => /Adrenaline .*1 mcg\/kg or less/.test(m)), 'LAST: adrenaline logged with the reduced dose', JSON.stringify(await log(q)));
+    await q.click('#end-arrest-btn');
+    check((await text(q, '#end-reminders')).includes('prolonged resuscitation (more than 1 h)'), 'LAST: End Arrest reminds about prolonged resuscitation');
+    await dialogChoose(q, 'Cancel');
+    check(q.errs.length === 0, 'no page errors (LAST pathway)', q.errs.join(' | '));
+  }
+  {
+    // After cardiac surgery: stacked shocks count as the first shock; reduced adrenaline; re-sternotomy clock
+    const q = await fresh();
+    await q.click('#start-arrest-btn'); await q.click('#special-circs-tab'); await q.click('[data-circ="cardiac-surgery"]'); await q.click('#guidance-tab');
+    await q.click('#rhythm-vf-btn');
+    check(await q.isVisible('#stack-note'), 'cardiac surgery: stacked shocks announced before the first shock');
+    await q.click('#deliver-shock-btn');
+    check(await S(q, () => state.currentStep) === 'STACKED', 'cardiac surgery: after shock 1 the app asks about a further shock');
+    await q.click('#stack-shock-btn'); await q.click('#stack-shock-btn');
+    check(await S(q, () => [state.currentStep, state.counts.shocks, state.shocksDelivered].join()) === 'PERFORMING_CPR,3,1', 'three stacked shocks: 3 shocks recorded, counted as 1 for the algorithm');
+    let g = await text(q, '#guidance-content');
+    check(!g.includes('Give amiodarone') && !g.includes('Give adrenaline'), 'after the stacked shocks: no adrenaline or amiodarone yet (counted as the first shock)', g);
+    check(g.includes('re-sternotomy within 5 min'), 'cardiac surgery: re-sternotomy clock shown', g);
+    await q.click('[data-banner="cardiac-surgery"] [data-action="path-open"]');
+    await q.click('[data-circ="cardiac-surgery"] [data-step="resternotomy"]');
+    await q.click('#guidance-tab');
+    await q.clock.runFor(121000); await q.click('#rhythm-vf-btn');
+    check(await q.isHidden('#stack-note') && (await text(q, '#deliver-shock-btn')).includes('4'), 'stacked shocks are offered once only; next shock is number 4');
+    await q.click('#deliver-shock-btn');
+    check(await S(q, () => state.currentStep) === 'PERFORMING_CPR' && (await log(q)).some(m => m.includes('Shock 4 delivered') && m.includes('shock 2 for adrenaline and amiodarone timing')), 'later shocks are single and the record explains the count', JSON.stringify(await log(q)));
+    await q.clock.runFor(121000); await q.click('#rhythm-vf-btn'); await q.click('#deliver-shock-btn');
+    g = await text(q, '#guidance-content');
+    check(g.includes('0.05–0.1 mg IV (reduced dose)') && g.includes('Give amiodarone 300 mg') && !g.includes('Give adrenaline 1 mg'), 'cardiac surgery: reduced adrenaline and amiodarone after the 3rd algorithm shock', g);
+    check(q.errs.length === 0, 'no page errors (cardiac surgery pathway)', q.errs.join(' | '));
+  }
+  {
+    // Catheter laboratory: stacked shocks can stop early
+    const q = await fresh();
+    await q.click('#start-arrest-btn'); await q.click('#special-circs-tab'); await q.click('[data-circ="cath-lab"]'); await q.click('#guidance-tab');
+    await q.click('#rhythm-vf-btn'); await q.click('#deliver-shock-btn'); await q.click('#stack-cpr-btn');
+    check(await S(q, () => [state.currentStep, state.counts.shocks, state.shocksDelivered].join()) === 'PERFORMING_CPR,1,1', 'catheter laboratory: stacked shocks can be stopped after one');
+    check((await text(q, '#guidance-content')).includes('Give adrenaline') === false, 'catheter laboratory: standard adrenaline timing after the first shock');
+  }
+  {
+    // Traumatic arrest with pregnancy: reversible causes first, adrenaline demoted, both pathways shown
+    const q = await fresh();
+    await q.click('#start-arrest-btn'); await q.click('#special-circs-tab'); await q.click('[data-circ="trauma"]'); await q.click('[data-circ="pregnancy"]'); await q.click('#guidance-tab');
+    await q.click('#rhythm-pea-btn');
+    let g = await text(q, '#guidance-content');
+    check(await q.locator('[data-banner="trauma"] [data-action="path-tick"]').count() === 8, 'trauma: all eight interventions can be ticked from the banner');
+    check(g.includes('traumatic arrest: reversible causes first') && !g.includes('Give adrenaline 1 mg (non-shockable'), 'trauma: adrenaline prompt kept but demoted', g);
+    check(g.includes('elapsed time from loss of vital signs no longer than 15 min'), 'trauma: thoracotomy criteria shown', g);
+    check(!/4th|5th|intercostal/i.test(await text(q, '[data-banner="trauma"]')), 'trauma: no thoracostomy site named');
+    await q.click('[data-banner="trauma"] [data-step="thor-l"]'); await q.click('[data-banner="trauma"] [data-step="thor-r"]');
+    const l2 = await log(q);
+    check(l2.includes('Traumatic arrest: left thoracostomy') && l2.includes('Traumatic arrest: right thoracostomy'), 'trauma: thoracostomies logged by side');
+    check(g.includes('prepare for resuscitative hysterotomy now'), 'trauma + pregnancy: hysterotomy preparation still prompted', g);
+    for (let i = 0; i < 2; i++) { await q.clock.runFor(121000); await q.click('#rhythm-pea-btn'); }
+    check((await text(q, '[data-banner="pregnancy"]')).includes('Resuscitative hysterotomy') && (await q.locator('[data-banner="pregnancy"]').getAttribute('class')).includes('border-red-500'), 'pregnancy: hysterotomy becomes the alert from the 3rd cycle');
+    await q.click('[data-banner="pregnancy"] [data-action="path-tick"]');
+    g = await text(q, '#guidance-content');
+    check(!g.includes('resuscitative hysterotomy now') && (await log(q)).includes('Pregnancy: resuscitative hysterotomy started'), 'pregnancy: prompt stops once the hysterotomy is logged', g);
+    await q.click('#rosc-btn');
+    check((await text(q, '#pathway-rosc')).includes('damage control surgery'), 'post-ROSC screen adds the pathway line');
+    check(q.errs.length === 0, 'no page errors (trauma + pregnancy)', q.errs.join(' | '));
+  }
+  {
+    // Likely reversible cause offers a pathway; nothing starts by itself
+    const q = await fresh();
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
+    await q.check('input[data-cause="Toxins"][data-kind="likely"]');
+    check(await q.isVisible('#app-dialog') && (await text(q, '#app-dialog')).includes('Local anaesthetic toxicity'), 'likely cause "Toxins" offers the toxin pathways');
+    check(await S(q, () => Object.keys(state.specialCircs).length) === 0, 'offered pathway is not started automatically');
+    await dialogChoose(q, 'Toxins');
+    check(await S(q, () => !!state.specialCircs.toxins), 'chosen offer starts the pathway');
+    const tox = await text(q, '[data-circ="toxins"]');
+    check(tox.includes('TOXBASE') && !/\d+ ?(mg|mcg|units|mmol)\b/.test(tox), 'toxins pathway: no antidote doses', tox);
+  }
+  {
+    // Paediatric mode never shows the adult-only pathways or adult doses; switching mode drops their effect
+    const q = await fresh();
+    await q.click('#start-circs-btn'); await q.click('[data-circ="last"]'); await q.click('[data-circ="cardiac-surgery"]');
+    await q.click('#guidance-tab'); await q.click('button[data-mode="PAEDS"]');
+    await q.fill('#input-weight', '20'); await q.locator('#input-weight').blur();
+    await q.click('#special-circs-tab');
+    const ids = await q.locator('#special-circs-content [data-circ]').evaluateAll(els => els.map(e => e.dataset.circ));
+    check(ids.length === 9 && !['last', 'mh', 'cardiac-surgery', 'cath-lab', 'dialysis', 'lvad', 'hypokalaemia', 'hyperthermia', 'coronary'].some(i => ids.includes(i)), 'PLS chooser: adult-only pathways are not offered', ids.join());
+    check(await q.isHidden('#circ-count'), 'PLS: adult-only pathways chosen earlier are not counted');
+    await q.click('#guidance-tab'); await q.click('#start-arrest-btn'); await q.click('#rhythm-vf-btn');
+    check(await q.isHidden('#stack-note'), 'PLS: no stacked shocks');
+    await q.click('#deliver-shock-btn');
+    const g = await text(q, '#guidance-content');
+    check(await S(q, () => state.currentStep) === 'PERFORMING_CPR' && !g.includes('1 mcg/kg or less') && !g.includes('lipid') && await q.locator('#pathway-banner').count() === 0, 'PLS: adult pathway rules and prompts do not apply', g);
+  }
+  {
+    // A record saved by the previous version (two hypothermia cards) reopens on the new pathway
+    const q = await fresh();
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
+    await q.evaluate(() => { const s = JSON.parse(localStorage.getItem('resus-assist-session-v2')); s.specialCircs = { 'hypothermia-severe': true, 'old-card': true }; delete s.pathSteps; delete s.hypo; localStorage.setItem('resus-assist-session-v2', JSON.stringify(s)); });
+    const r = await fresh({ keepStorageFrom: q.context() });
+    await r.waitForTimeout(200);
+    if (await r.isVisible('#app-dialog')) await r.click('#app-dialog-buttons button >> nth=0');
+    check(await S(r, () => state.isArrestActive && state.specialCircs.hypothermia === true && state.hypo && state.hypo.band === 'severe' && !('old-card' in state.specialCircs) && !('hypothermia-severe' in state.specialCircs)), 'record saved by the previous version: hypothermia < 30 carried over to the new pathway', JSON.stringify(await S(r, () => [state.specialCircs, state.hypo])));
+    check((await text(r, '#guidance-content')).includes('withhold adrenaline'), 'restored record keeps withholding adrenaline');
+    check(r.errs.length === 0, 'no page errors (restore of an older record)', r.errs.join(' | '));
+  }
+  {
+    // Every adult pathway can be started and every action ticked without an error
+    const q = await fresh();
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
+    const all = await S(q, () => specialCircumstances.map(s => s.id));
+    for (const id of all) {
+      await S(q, new Function(`toggleSpecialCirc(${JSON.stringify(id)})`));
+      const steps = await q.evaluate(id => circSteps(circById(id)).map(s => s.id), id);
+      for (const sid of steps) await q.evaluate(([c, s]) => tickStep(c, s), [id, sid]);
+      const done = await q.evaluate(id => circSteps(circById(id)).filter(s => stepDone(id, s.id)).length, id);
+      check(done === steps.length, `pathway ${id}: every action ticks and logs`, `${done}/${steps.length}`);
+      await S(q, new Function(`toggleSpecialCirc(${JSON.stringify(id)})`));
+    }
+    check(await S(q, () => activeCircs().length) === 0 && q.errs.length === 0, 'all pathways switch off cleanly with no page errors', q.errs.join(' | '));
+    await q.click('#log-tab');
+    check(q.errs.length === 0, 'event log renders all pathway entries');
+  }
+  // Laptop and phone layout with pathways running
+  for (const [w, h] of [[1366, 768], [1920, 1080]]) {
+    const q = await fresh({ width: w, height: h });
+    const fits = async () => S(q, () => document.documentElement.scrollHeight <= innerHeight + 1 &&
+      ['left-column', 'main-panel', 'right-column', 'content-area'].every(id => { const e = document.getElementById(id); return !e || e.scrollHeight <= e.clientHeight + 2; }));
+    check(await fits(), `${w}×${h}: start screen with the pathway button fits`);
+    await q.click('#start-circs-btn'); await q.click('[data-circ="trauma"]'); await q.click('#guidance-tab');
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
+    check(await fits(), `${w}×${h}: trauma pathway running, no page scroll and side columns fit`);
+    check(await q.locator('#rosc-btn').isVisible() && await S(q, () => { const b = document.getElementById('rosc-btn').getBoundingClientRect(); return b.bottom <= innerHeight; }), `${w}×${h}: ROSC button stays on screen with a pathway running`);
+  }
+  {
+    const q = await fresh({ width: 390, height: 844 });
+    const sb = await q.locator('#start-arrest-btn').boundingBox();
+    check(sb && sb.y + sb.height < 844 && await q.isVisible('#start-circs-btn'), 'mobile: start button and pathway button on the first screen', JSON.stringify(sb));
+    await q.click('#start-circs-btn'); await q.click('[data-circ="trauma"]'); await q.click('#guidance-tab');
+    await q.click('#start-arrest-btn');
+    check(!(await S(q, () => document.documentElement.scrollWidth > window.innerWidth)), 'mobile: no horizontal overflow with the trauma banner');
+    const rb = await q.locator('#rhythm-vf-btn').boundingBox();
+    check(rb && rb.y + rb.height < 844, 'mobile: rhythm buttons stay on the first screen with a pathway running', JSON.stringify(rb));
   }
 
   // --- Escaping of free text

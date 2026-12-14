@@ -4,7 +4,7 @@ Paste these into Play Console, **Grow users → Store presence → Main store li
 so the listing describes the version in the uploaded bundle; update this file and the screenshots whenever a feature
 is added or removed (Google rejects listings that promise more than the app delivers).
 
-Checked against `index.html` on 29 October 2026.
+Checked against `index.html` on 14 December 2026 (version 1.5: special circumstance pathways).
 
 **How the app is presented.** Everywhere (listing, app, privacy notice) it is an aid for trained staff that follows
 the published Resuscitation Council UK 2025 algorithms, not a medical device, and it does not replace training,
@@ -32,7 +32,7 @@ During the attempt:
 • A CPR metronome, and sound that can be turned off while the flashing countdown stays.
 • Rhythm buttons (shockable and non-shockable) that lead you through the next step, with shock energies for the protocol.
 • Tap to record shocks, adrenaline, amiodarone and other interventions; each is time-stamped, and any entry made in error can be undone.
-• The reversible causes and special circumstances, to work through as a team.
+• The reversible causes to work through as a team, and a pathway for each special circumstance (for example hypothermia, pulmonary embolism, traumatic arrest, pregnancy, after cardiac surgery): its actions to tick off, each time-stamped, and the changes it makes to the prompts.
 • Start the clock when the patient arrives already in arrest, and enter cycles, shocks and drugs given before arrival.
 • For children, an optional WETFLAG calculator from age or weight. For newborns, inflation breaths, ventilation and chest compressions steps.
 • Post-resuscitation care prompts once circulation returns.
