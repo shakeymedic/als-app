@@ -29,6 +29,18 @@ Speech uses the browser's built-in voices, so it works offline. Browsers only al
 page, so if a record is restored after a reload the timer card shows **Tap here to turn sound on**. The
 **Countdown sound** button turns the sound off (the flash stays) and is remembered on the device.
 
+## Special circumstance pathways
+
+Each special circumstance is one entry in the `specialCircumstances` table in `index.html`: its actions (ticked and
+time-stamped in the record), what it changes in the standard algorithm, its paediatric wording and its sources. Choose
+a pathway on the start screen, from the **Special circumstance** tab at any time, or when the app offers one after a
+reversible cause is ticked as likely. More than one can run together. A pathway never starts by itself.
+
+Every line is listed beside the guideline sentence it comes from in
+[docs/special-circumstances-sources.md](docs/special-circumstances-sources.md). Change the table and that file together.
+Resuscitation Council UK 2025 takes precedence; where the European Resuscitation Council 2025 paper says something
+different or extra, the app says so and names it. No pathway is shown in newborn mode, and the nine pathways with no
+RCUK paediatric guidance are not offered in paediatric mode.
 
 ## Android app
 
