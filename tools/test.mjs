@@ -238,6 +238,7 @@ for (const file of FILES) {
   await p.fill('#weight-change-input', '2');
   await S(p, () => updateUI());
   check(await p.inputValue('#weight-change-input') === '2', 'PLS: a redraw does not wipe the weight being typed');
+  await p.waitForTimeout(600); // the redraw made a new Set button: a second tap in the same place within half a second is ignored
   await p.fill('#weight-change-input', '30'); await p.click('#weight-change-set');
   l = await log(p);
   check(l.some(m => m.startsWith('Weight corrected: 20 kg (entered) → 30 kg (entered)')), 'PLS: weight correction logged with old and new weight', JSON.stringify(l.slice(-3)));
@@ -562,7 +563,7 @@ for (const file of FILES) {
     check(await q.isVisible('#stack-note'), 'cardiac surgery: stacked shocks announced before the first shock');
     await q.click('#deliver-shock-btn');
     check(await S(q, () => state.currentStep) === 'STACKED', 'cardiac surgery: after shock 1 the app asks about a further shock');
-    await q.click('#stack-shock-btn'); await q.click('#stack-shock-btn');
+    await q.click('#stack-shock-btn'); await q.waitForTimeout(600); /* a second tap in the same place within half a second is ignored */ await q.click('#stack-shock-btn');
     check(await S(q, () => [state.currentStep, state.counts.shocks, state.shocksDelivered].join()) === 'PERFORMING_CPR,3,1', 'three stacked shocks: 3 shocks recorded, counted as 1 for the algorithm');
     let g = await text(q, '#guidance-content');
     check(!g.includes('Give amiodarone') && !g.includes('Give adrenaline'), 'after the stacked shocks: no adrenaline or amiodarone yet (counted as the first shock)', g);
@@ -597,6 +598,7 @@ for (const file of FILES) {
     check(g.includes('traumatic arrest: reversible causes first') && !g.includes('Give adrenaline 1 mg (non-shockable'), 'trauma: adrenaline prompt kept but demoted', g);
     check(g.includes('elapsed time from loss of vital signs no longer than 15 min'), 'trauma: thoracotomy criteria shown', g);
     check(!/4th|5th|intercostal/i.test(await text(q, '[data-banner="trauma"]')), 'trauma: no thoracostomy site named');
+    await q.waitForTimeout(600); // the banner button sits where the rhythm button was: a tap there within half a second is ignored
     await q.click('[data-banner="trauma"] [data-step="thor-l"]'); await q.click('[data-banner="trauma"] [data-step="thor-r"]');
     const l2 = await log(q);
     check(l2.includes('Traumatic arrest: left thoracostomy') && l2.includes('Traumatic arrest: right thoracostomy'), 'trauma: thoracostomies logged by side');
