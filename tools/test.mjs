@@ -831,6 +831,84 @@ for (const file of FILES) {
     check(await fits(), `${w}×${h}: paediatric CPR fits`);
   }
 
+  // --- December 2026 plan items 1 to 10: undo, Given buttons, old record question, age at Start, lidocaine, touch targets
+  {
+    // Undo a wrong rhythm choice, then a wrong shock
+    let q = await fresh();
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
+    check(await q.isVisible('#undo-btn') && (await text(q, '#undo-btn')).includes('PEA'), 'Undo offered after a rhythm choice', await text(q, '#undo-btn').catch(() => ''));
+    await q.waitForTimeout(600); await q.click('#undo-btn');
+    check(await S(q, () => [state.currentStep, state.cycleCount, state.isCprInProgress].join()) === 'ASSESS_RHYTHM,0,false', 'Undo goes back to the rhythm check', await S(q, () => [state.currentStep, state.cycleCount, state.isCprInProgress].join()));
+    check(await S(q, () => state.log.filter(e => e.voided).length) === 2 && (await log(q)).some(m => m.startsWith('Correction: rhythm PEA')), 'Undo marks the entries as entered in error and logs a correction');
+    check(await q.isHidden('#undo-btn'), 'Undo is single step');
+    await q.waitForTimeout(600); await q.click('#rhythm-vf-btn'); await q.click('#deliver-shock-btn');
+    await q.click('button[data-drug="adrenaline"]');
+    await q.waitForTimeout(600); await q.click('#undo-btn');
+    check(await S(q, () => [state.currentStep, state.shocksDelivered, state.counts.shocks, state.counts.adrenaline].join()) === 'SHOCKABLE,0,0,1', 'Undo of a shock puts the shock count back and keeps a drug given since', await S(q, () => [state.currentStep, state.shocksDelivered, state.counts.shocks, state.counts.adrenaline].join()));
+    await q.waitForTimeout(600); await q.click('#deliver-shock-btn');
+    check(await S(q, () => state.counts.shocks) === 1 && await S(q, () => initialRhythm()) === 'VF', 'after Undo the record counts one shock and the first rhythm is VF', await S(q, () => initialRhythm()));
+    await q.clock.runFor(121000);
+    check(await q.isHidden('#undo-btn'), 'Undo is withdrawn at the next rhythm check');
+    check(q.errs.length === 0, 'no page errors (undo)', q.errs.join(' | '));
+
+    // "Given" inside the prompt, and lidocaine as the alternative
+    q = await fresh();
+    await q.click('#start-arrest-btn');
+    for (let i = 0; i < 3; i++) { await q.click('#rhythm-vf-btn'); await q.click('#deliver-shock-btn'); if (i < 2) await q.clock.runFor(121000); }
+    let g = await text(q, '#guidance-content');
+    check(g.includes('Give adrenaline') && g.includes('or lidocaine 100 mg'), 'after the 3rd shock the prompt offers amiodarone or lidocaine 100 mg', g);
+    await q.click('button[data-action="give"][data-drug="adrenaline"]');
+    check(await S(q, () => state.counts.adrenaline) === 1 && (await log(q)).includes('Adrenaline 1 mg given'), 'Given in the adrenaline prompt logs the same dose as the drug button');
+    check(!(await text(q, '#guidance-content')).includes('Give adrenaline'), 'adrenaline prompt clears after Given');
+    await q.click('button[data-drug="lidocaine"]');
+    check((await log(q)).some(m => m.includes('Lidocaine 100 mg')) && !(await text(q, '#guidance-content')).includes('Give amiodarone'), 'lidocaine 100 mg satisfies the anti-arrhythmic prompt');
+    await q.clock.runFor(121000); await q.click('#rhythm-vf-btn'); await q.click('#deliver-shock-btn');
+    await q.clock.runFor(121000); await q.click('#rhythm-vf-btn'); await q.click('#deliver-shock-btn');
+    check((await text(q, '#guidance-content')).includes('Give lidocaine 50 mg'), 'after the 5th shock a lidocaine 50 mg dose is prompted when lidocaine was used first', await text(q, '#guidance-content'));
+    await q.click('button[data-action="give"][data-drug="lidocaine"]');
+    check(await S(q, () => state.counts.lidocaine) === 2 && await q.locator('button[data-drug="lidocaine"]').count() === 0, 'no third lidocaine dose is offered');
+    await q.click('#end-arrest-btn'); await dialogChoose(q, 'Cancel').catch(() => {});
+    check(q.errs.length === 0, 'no page errors (lidocaine)', q.errs.join(' | '));
+    q = await fresh();
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
+    check(await q.locator('button[data-drug="lidocaine"]').count() === 0, 'lidocaine is not offered in a non-shockable rhythm');
+
+    // Paediatric: age typed without Calculate is used at Start; lidocaine 1 mg/kg; energy wording
+    q = await fresh();
+    await q.click('button[data-mode="PAEDS"]'); await q.fill('#input-age', '5');
+    await q.click('#start-arrest-btn');
+    check(await S(q, () => [state.patientAge, state.patientWeight, state.weightSource].join()) === '5,18,estimated from age', 'age typed without Calculate is used when Start is pressed', await S(q, () => [state.patientAge, state.patientWeight, state.weightSource].join()));
+    await q.click('#rhythm-vf-btn');
+    check((await q.locator('button[data-drug="lidocaine"]').innerText()).includes('18 mg'), 'paediatric lidocaine is 1 mg/kg');
+    check(await S(q, () => [paedsDoses(20).energyText, paedsDoses(40).energyText, paedsDoses(60).energyText].join(' | ')) === '80 J (4 J/kg) | 160 J (4 J/kg; no higher than the adult dose for this defibrillator, 120–200 J) | Adult dose, 120–200 J depending on the defibrillator (4 J/kg would be 240 J, above the adult dose)', 'paediatric energy wording from 30 kg', await S(q, () => [paedsDoses(20).energyText, paedsDoses(40).energyText, paedsDoses(60).energyText].join(' | ')));
+    check(await S(q, () => paedsInfoLines().join(' ')).then(t => t.includes('not from RCUK')), 'tube formula is labelled as not from RCUK');
+    q = await fresh();
+    await q.click('button[data-mode="NEO"]');
+    check(await S(q, () => neoInfoLines().join(' ')).then(t => t.includes('350 mcg = 3.5 ml of 1:10,000 (100 mcg/kg)')), 'newborn tracheal adrenaline 100 mcg/kg is shown', await S(q, () => neoInfoLines().join(' | ')));
+
+    // An old unfinished record asks first; a recent one reopens by itself
+    q = await fresh();
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
+    await S(q, () => { const s = JSON.parse(localStorage.getItem('resus-assist-session-v2')); s.savedAt = Date.now() - 45 * 60 * 1000; localStorage.setItem('resus-assist-session-v2', JSON.stringify(s)); window.onbeforeunload = null; });
+    let q2 = await fresh({ keepStorageFrom: q.context() });
+    check(await q2.isVisible('#app-dialog') && await S(q2, () => state.isArrestActive) === false && (await text(q2, '#app-dialog')).includes('45 min'), 'a record 45 minutes old is not reopened without asking', await text(q2, '#app-dialog').catch(() => ''));
+    await dialogChoose(q2, 'New patient (start screen)');
+    check(await q2.isVisible('#start-arrest-btn') && await q2.isVisible('button[data-action="resume-saved"]'), 'New patient leaves the start screen, with the old record still available to open');
+    q2 = await fresh({ keepStorageFrom: q.context() });
+    await dialogChoose(q2, 'Same patient – continue this record');
+    check(await S(q2, () => state.isArrestActive && state.currentStep) === 'PERFORMING_CPR' && (await log(q2)).includes('Record reopened'), 'Same patient continues the record');
+    check(q2.errs.length === 0, 'no page errors (old record)', q2.errs.join(' | '));
+
+    // Touch targets on a phone
+    q = await fresh({ width: 360, height: 640 });
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn'); await q.click('button[data-drug="adrenaline"]');
+    const small = await S(q, () => ['#reset-app-btn', '#sound-btn', '#metronome-btn', '#cycle-reset-btn', '#undo-btn', '#causes-checklist label']
+      .flatMap(sel => [...document.querySelectorAll(sel)].filter(e => e.offsetParent).map(e => [sel, Math.round(e.getBoundingClientRect().height)])).filter(([, h]) => h < 44).map(x => x.join(':')));
+    check(small.length === 0, 'phone: header buttons, cycle reset, Undo and reversible-cause boxes are at least 44 px tall', small.join(' '));
+    const order = await S(q, () => document.getElementById('left-panel-combined').getBoundingClientRect().top < document.getElementById('patient-info-display').getBoundingClientRect().top || !document.getElementById('patient-info-display').offsetParent);
+    check(order, 'phone: drug buttons come before the quick-reference panel');
+  }
+
   // --- Mobile: rhythm buttons visible without scrolling
   p = await fresh({ width: 390, height: 844 });
   await p.click('#start-arrest-btn');

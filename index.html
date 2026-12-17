@@ -39,6 +39,8 @@
         #check-banner { position: fixed; left: 50%; transform: translateX(-50%); top: 6px; z-index: 95; pointer-events: none;
             width: min(92vw, 720px); }
         @media (max-width: 1023px) { #check-banner { top: auto; bottom: 12px; } }
+        /* The small "-" (entered in error) on a drug button keeps its size but takes touches over a 44 px square */
+        .decrement-btn::after { content: ''; position: absolute; inset: -10px; }
         .timer-warn { color: #d97706 !important; }
         .timer-alert { color: #dc2626 !important; }
 
@@ -51,8 +53,8 @@
             #timer-container { order: 1; position: sticky !important; top: 0; padding: 8px 12px !important; }
             #main-panel { order: 2; }
             #controls-panel { order: 3; }
-            #patient-info-display { order: 4; }
-            #left-panel-combined { order: 5; }
+            #left-panel-combined { order: 4; }
+            #patient-info-display { order: 5; }
             #reversible-causes-container { order: 6; }
             #timer-title { display: none; }
             #cpr-cycle-timer-large { font-size: 4rem !important; line-height: 1; margin: 0.75rem 0 !important; }
@@ -96,6 +98,8 @@
             #cpr-causes-box { display: none; } /* the Reversible Causes checklist is always on screen in the left column */
         }
         /* Short laptop screens (e.g. 1366×768 with the browser's own bars taking ~110 px) */
+        /* Small laptop: the start screen heading gives up a little space so the paediatric calculator and its note fit */
+        @media (min-width: 1024px) and (max-height: 800px) { body.at-start #guidance-content h2 { margin-bottom: 0.75rem; } }
         @media (min-width: 1024px) and (max-height: 720px) {
             #interventions-block h3 { display: none; }
             #left-panel-combined { padding: 12px !important; }
@@ -191,7 +195,7 @@
             </div>
         </div>
         <span class="hidden lg:inline ml-auto mr-3 text-xs text-slate-400">Supports, not replaces, clinical judgement · &copy; EM Evidence 2025 · Dr Jake Turner</span>
-        <button id="reset-app-btn" class="shrink-0 text-sm font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg border border-slate-300">
+        <button id="reset-app-btn" class="shrink-0 text-sm font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-lg border border-slate-300 min-h-[44px] lg:min-h-0">
             New Patient
         </button>
     </header>
@@ -213,7 +217,7 @@
                     <div class="text-right">
                         <p id="cycle-label" class="text-xs font-semibold text-slate-500 uppercase">Next Rhythm Check</p>
                         <div class="flex items-center justify-end space-x-2">
-                            <button id="cycle-reset-btn" onclick="resetCycleTimer()" class="hidden text-xs bg-slate-100 p-1 rounded text-slate-400 hover:text-slate-600" title="Restart cycle timer"><i data-lucide="rotate-ccw" class="w-3 h-3 m-0"></i></button>
+                            <button id="cycle-reset-btn" onclick="resetCycleTimer()" class="hidden bg-slate-100 rounded-lg text-slate-500 hover:text-slate-700 min-w-[44px] min-h-[44px] flex items-center justify-center" title="Restart cycle timer" aria-label="Restart cycle timer"><i data-lucide="rotate-ccw" class="w-5 h-5 m-0"></i></button>
                             <p id="cpr-cycle-timer-small" class="text-4xl font-mono font-bold text-blue-600">--:--</p>
                         </div>
                     </div>
@@ -237,9 +241,14 @@
                     <button id="rearrest-btn" class="w-full bg-orange-500 hover:bg-orange-600 text-white font-bold py-3 px-2 rounded-lg shadow-md flex items-center justify-center transition-transform transform hover:scale-105 hidden">
                         <i data-lucide="alert-circle" class="mr-2"></i> Re-arrest
                     </button>
-                    <button id="end-arrest-btn" class="w-full font-bold py-3 px-2 rounded-lg shadow-md flex items-center justify-center transition-colors bg-slate-400 text-slate-700 cursor-not-allowed" disabled>
+                    <div class="flex gap-2">
+                    <button id="end-arrest-btn" class="flex-1 min-w-0 font-bold py-3 px-2 rounded-lg shadow-md flex items-center justify-center transition-colors bg-slate-400 text-slate-700 cursor-not-allowed" disabled>
                        <i data-lucide="square" class="mr-2"></i> End Arrest
                     </button>
+                    <button id="undo-btn" type="button" class="hidden flex-1 min-w-0 bg-white hover:bg-slate-100 text-slate-700 font-semibold py-2 px-2 rounded-lg border-2 border-slate-400 flex items-center justify-center text-sm leading-tight min-h-[44px]" title="Marks the last rhythm choice or shock as entered in error and goes back one step">
+                       <i data-lucide="undo-2" class="mr-2 w-4 h-4"></i> <span id="undo-label" class="truncate">Undo</span>
+                    </button>
+                    </div>
                  </div>
             </div>
 
@@ -263,19 +272,19 @@
                     </button>
                 </nav>
                 <div class="flex items-center flex-wrap gap-2 pb-1">
-                    <button id="sound-btn" class="bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold py-2 px-3 rounded-lg border border-slate-300 flex items-center" title="Spoken countdown and beeps before each rhythm / pulse check">
+                    <button id="sound-btn" class="bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold py-2 px-3 rounded-lg border border-slate-300 flex items-center min-h-[44px] lg:min-h-0" title="Spoken countdown and beeps before each rhythm / pulse check">
                         <i data-lucide="volume-2" class="w-4 h-4 mr-1"></i> Countdown sound: On
                     </button>
-                    <button id="metronome-btn" class="bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold py-2 px-3 rounded-lg border border-slate-300 flex items-center">
+                    <button id="metronome-btn" class="bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold py-2 px-3 rounded-lg border border-slate-300 flex items-center min-h-[44px] lg:min-h-0">
                         <i data-lucide="volume-x" class="w-4 h-4 mr-1"></i> Metro
                     </button>
-                    <button id="view-summary-btn" onclick="openSummaryModal()" class="hidden bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold py-2 px-3 rounded-lg border border-slate-300">
+                    <button id="view-summary-btn" onclick="openSummaryModal()" class="hidden bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold py-2 px-3 rounded-lg border border-slate-300 min-h-[44px] lg:min-h-0">
                         Summary
                     </button>
-                    <button id="print-log-btn" onclick="printRecord()" class="bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold py-2 px-3 rounded-lg shadow-sm flex items-center transition-colors hidden" title="Print record">
+                    <button id="print-log-btn" onclick="printRecord()" class="bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold py-2 px-3 rounded-lg shadow-sm flex items-center transition-colors hidden min-h-[44px] min-w-[44px] justify-center lg:min-h-0" title="Print record">
                         <i data-lucide="printer" class="w-4 h-4"></i> <span class="hidden sm:inline ml-1">Print</span>
                     </button>
-                    <button id="copy-log-btn" onclick="copyFullRecord(this)" class="bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold py-2 px-3 rounded-lg shadow-sm flex items-center transition-colors hidden" title="Copy full record">
+                    <button id="copy-log-btn" onclick="copyFullRecord(this)" class="bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold py-2 px-3 rounded-lg shadow-sm flex items-center transition-colors hidden min-h-[44px] min-w-[44px] justify-center lg:min-h-0" title="Copy full record">
                         <i data-lucide="copy" class="w-4 h-4"></i> <span class="hidden sm:inline ml-1">Copy</span>
                     </button>
                 </div>
@@ -328,6 +337,8 @@
         })();
         const STORAGE_KEY = 'resus-assist-session-v2';
         const SAVE_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+        // An unfinished record older than this is not reopened by itself: the app asks, in case it is now a different patient
+        const AUTO_RESTORE_MAX_AGE_MS = 30 * 60 * 1000;
 
         // ---------------------------------------------------------------------------
         // Helpers
@@ -352,7 +363,7 @@
         // ---------------------------------------------------------------------------
         // Application state
         // ---------------------------------------------------------------------------
-        const blankCounts = () => ({ adrenaline: 0, amiodarone: 0, fluids: 0, glucose: 0, access: 0, sga: 0, ett: 0, shocks: 0 });
+        const blankCounts = () => ({ adrenaline: 0, amiodarone: 0, lidocaine: 0, fluids: 0, glucose: 0, access: 0, sga: 0, ett: 0, shocks: 0 });
         const blankDetails = () => ({ location: '', teamLeader: '', collapseTime: '', call2222: '', witnessed: '' });
         const newState = (mode = 'ADULT') => ({
             version: 2,
@@ -795,7 +806,8 @@
             return {
                 weight: +w.toFixed(1),
                 energy,
-                energyText: energy >= 120 ? `120–200 J (adult dose, per defibrillator; 4 J/kg = ${energy} J)` : `${energy} J (4 J/kg)`,
+                // RCUK 2025 PLS: "4 J/kg, max. 120-200 J" – do not use doses above those suggested for adults, depending on the defibrillator
+                energyText: energy > 200 ? `Adult dose, 120–200 J depending on the defibrillator (4 J/kg would be ${energy} J, above the adult dose)` : (energy >= 120 ? `${energy} J (4 J/kg; no higher than the adult dose for this defibrillator, 120–200 J)` : `${energy} J (4 J/kg)`),
                 adrenaline_mcg: adrMcg,
                 adrenaline_vol: (adrMcg / 100).toFixed(2),
                 adrCapped: w * 10 > 1000,
@@ -813,6 +825,13 @@
         // Worked out from the weight so records saved by older versions still show them.
         const paedsEnergyMax = wf => Math.min(Math.round(wf.weight * 8), 360);
         const paedsAmio2 = wf => Math.min(Math.round(wf.weight * 5), 150);
+        // Lidocaine as the alternative to amiodarone (RCUK 2025). Adult ALS: "Lidocaine 100 mg IV may be used as an alternative if
+        // amiodarone is not available or a local decision has been made to use lidocaine instead... An additional bolus of
+        // lidocaine 50 mg can also be given after five defibrillation attempts." PLS: "Lidocaine IV (1 mg/kg) might be used as an
+        // alternative" – RCUK gives no paediatric maximum or second dose, so the adult 100 mg is used as the ceiling and no
+        // second paediatric dose is prompted.
+        const antiArrCount = () => (state.counts.amiodarone || 0) + (state.counts.lidocaine || 0);
+        const paedsLido = wf => Math.min(Math.round(wf.weight), 100);
 
         // Weight-based doses for the paediatric Special Circs cards: "2 units (0.1 units/kg, max 10 units)";
         // without a weight only the per-kg dose is shown.
@@ -858,7 +877,7 @@
                 `Amiodarone: ${wf.amiodarone} mg (5 mg/kg${wf.amioCapped ? ', capped at 300 mg' : ''})${paedsAmio2(wf) < wf.amiodarone ? `; 2nd dose ${paedsAmio2(wf)} mg (max 150 mg)` : ''}`,
                 `Fluid bolus: ${wf.fluids} ml (10 ml/kg${wf.fluidsCapped ? `, capped at ${PAEDS_FLUID_MAX_ML} ml` : ''})`,
                 `Glucose 10%: ${wf.glucose} ml (2 ml/kg${wf.glucoseCapped ? `, capped at ${PAEDS_GLUCOSE_MAX_ML} ml` : ''})`,
-                wf.tube ? `ETT: cuffed ${wf.tube.cuffed} mm (uncuffed ${wf.tube.uncuffed} mm)${wf.tube.depth ? ` @ ~${wf.tube.depth} cm` : ''}` : 'ETT: enter age for tube size'
+                wf.tube ? `ETT: cuffed ${wf.tube.cuffed} mm (uncuffed ${wf.tube.uncuffed} mm)${wf.tube.depth ? ` @ ~${wf.tube.depth} cm` : ''} – standard formula, not from RCUK` : 'ETT: enter age for tube size'
             ];
         };
         const neoInfoLines = () => {
@@ -866,9 +885,10 @@
             return [
                 `Weight: ${w} kg (${state.weightSource || 'assumed'})`,
                 `Adrenaline IV: ${d.adrenaline_mcg} mcg = ${d.adrenaline_vol} ml of 1:10,000 (20 mcg/kg)`,
+                `Adrenaline by tracheal tube, only if no UVC/IO access but intubated: ${Math.round(w * 100)} mcg = ${+(w * 1).toFixed(2)} ml of 1:10,000 (100 mcg/kg); give an IV/IO dose as soon as access is obtained`,
                 `Volume: ${d.fluids} ml (10 ml/kg)`,
                 `Glucose 10%: ${d.glucose} ml (2 ml/kg, if blood glucose low)`,
-                `ETT: ${d.tube} mm @ ${d.depth} cm at lip (weight + 6)`
+                `ETT: ${d.tube} mm @ ${d.depth} cm at lip (weight + 6) – standard guide, not from RCUK`
             ];
         };
 
@@ -1327,6 +1347,8 @@
             const sc = state.specialCircs;
             const adr = adrenalineStatus(now);
             const li = (cls, text) => items.push(`<li class="${cls}">${text}</li>`);
+            // "Given" inside the prompt presses the matching drug button, so the dose, the log line and the warnings are identical
+            const givenBtn = (drug, colour) => ` <button type="button" data-action="give" data-drug="${drug}" class="given-btn align-middle ml-1 ${colour} text-white text-base font-bold px-4 rounded-lg shadow min-h-[44px] lg:min-h-0 lg:py-0.5">Given</button>`;
 
             if (state.mode === 'NEO') {
                 if (state.neoPhase === 'VENT') {
@@ -1345,8 +1367,8 @@
                 if (adr.withheld) li('text-sky-700 font-bold', state.mode === 'PAEDS'
                     ? 'Hypothermia &lt; 30 °C: single adrenaline dose given – no further doses until &gt; 30 °C'
                     : 'Hypothermia < 30 °C: withhold adrenaline until > 30 °C');
-                else if (adr.due && traumaAdult()) li('text-purple-700 font-semibold text-base', `Adrenaline ${adrenalineDoseText()} due (${adr.reason}) – traumatic arrest: reversible causes first`);
-                else if (adr.due) li('text-purple-700 font-black text-2xl', `Give adrenaline ${adrenalineDoseText()} <span class="font-semibold text-lg">(${adr.reason}${adrMod() === 'last' ? '; local anaesthetic toxicity: lower dose' : (adrMod() === 'cs' ? '; after cardiac surgery' : '')})</span>`);
+                else if (adr.due && traumaAdult()) li('text-purple-700 font-semibold text-base', `Adrenaline ${adrenalineDoseText()} due (${adr.reason}) – traumatic arrest: reversible causes first${givenBtn('adrenaline', 'bg-purple-600 hover:bg-purple-700')}`);
+                else if (adr.due) li('text-purple-700 font-black text-2xl', `Give adrenaline ${adrenalineDoseText()} <span class="font-semibold text-lg">(${adr.reason}${adrMod() === 'last' ? '; local anaesthetic toxicity: lower dose' : (adrMod() === 'cs' ? '; after cardiac surgery' : '')})</span>${givenBtn('adrenaline', 'bg-purple-600 hover:bg-purple-700')}`);
 
                 if (state.currentRhythm === 'SHOCKABLE') {
                     const paedsAmio = state.wetflag ? `${state.wetflag.amiodarone} mg` : '5 mg/kg (max 300 mg)';
@@ -1361,8 +1383,9 @@
                     const amio2Due = paedsAmio8 ? (now - amioT) / 1000 >= 480 : state.shocksDelivered >= 5;
                     if (paedsNoAmio) {
                         if (state.shocksDelivered >= 3) li('text-sky-700 font-bold', 'Hypothermia &lt; 30 °C: no amiodarone until &gt; 30 °C');
-                    } else if (state.shocksDelivered >= 3 && state.counts.amiodarone === 0) li('text-orange-600 font-black text-2xl', `Give amiodarone ${state.mode === 'ADULT' ? '300 mg' : paedsAmio}${hypoSev ? ' <span class="font-semibold text-lg">(loading dose; no further doses until &gt; 30 °C)</span>' : ''}`);
-                    else if (!hypoSev && amio2Due && state.counts.amiodarone === 1) li('text-orange-600 font-black text-2xl', `Give amiodarone ${state.mode === 'ADULT' ? '150 mg' : (state.wetflag ? `${paedsAmio2(state.wetflag)} mg` : '5 mg/kg (max 150 mg)') + ' (2nd dose)'}${paedsAmio8 ? ' <span class="font-semibold text-lg">(hypothermia 30–35 °C: 8 min after 1st dose)</span>' : ''}`);
+                    } else if (state.shocksDelivered >= 3 && antiArrCount() === 0) li('text-orange-600 font-black text-2xl', `Give amiodarone ${state.mode === 'ADULT' ? '300 mg' : paedsAmio}${hypoSev ? ' <span class="font-semibold text-lg">(loading dose; no further doses until &gt; 30 °C)</span>' : ''} <span class="font-semibold text-base text-slate-600">(or lidocaine ${state.mode === 'ADULT' ? '100 mg' : (state.wetflag ? `${paedsLido(state.wetflag)} mg` : '1 mg/kg')} if amiodarone is not used)</span>${givenBtn('amiodarone', 'bg-orange-600 hover:bg-orange-700')}`);
+                    else if (!hypoSev && state.mode === 'ADULT' && amio2Due && antiArrCount() === 1 && state.counts.lidocaine === 1) li('text-orange-600 font-black text-2xl', `Give lidocaine 50 mg <span class="font-semibold text-lg">(2nd dose)</span>${givenBtn('lidocaine', 'bg-orange-600 hover:bg-orange-700')}`);
+                    else if (!hypoSev && amio2Due && state.counts.amiodarone === 1 && antiArrCount() === 1) li('text-orange-600 font-black text-2xl', `Give amiodarone ${state.mode === 'ADULT' ? '150 mg' : (state.wetflag ? `${paedsAmio2(state.wetflag)} mg` : '5 mg/kg (max 150 mg)') + ' (2nd dose)'}${paedsAmio8 ? ' <span class="font-semibold text-lg">(hypothermia 30–35 °C: 8 min after 1st dose)</span>' : ''}${givenBtn('amiodarone', 'bg-orange-600 hover:bg-orange-700')}`);
                 }
                 if (state.mode === 'ADULT' && state.currentRhythm === 'SHOCKABLE' && state.shocksDelivered >= 3) {
                     li('text-blue-600 font-semibold', 'Consider changing pad position (e.g. anterior–posterior)');
@@ -1519,6 +1542,8 @@
                 else if (adrMod() === 'cs') html += drugBtn('adrenaline', 'Adrenaline 0.05–0.1 mg (reduced dose)', 'bg-purple-500 hover:bg-purple-600', 'Adrenaline 0.05–0.1mg', '(cardiac surgery)');
                 else html += drugBtn('adrenaline', 'Adrenaline 1 mg', 'bg-purple-500 hover:bg-purple-600', 'Adrenaline 1mg', '');
                 html += drugBtn('amiodarone', `Amiodarone ${amioNext}`, 'bg-orange-500 hover:bg-orange-600', 'Amiodarone', `next: ${amioNext}`);
+                const lidoNext = antiArrCount() === 0 ? '100 mg' : '50 mg';
+                if (state.currentRhythm === 'SHOCKABLE' && antiArrCount() < 2) html += `<button data-drug="lidocaine" data-drug-name="${esc(`Lidocaine ${lidoNext} (alternative to amiodarone)`)}" class="relative col-span-2 w-full bg-white hover:bg-orange-50 text-orange-800 font-semibold py-2.5 px-7 rounded-lg shadow-sm text-sm border border-orange-300 min-h-[44px] lg:min-h-0 lg:py-1.5">Lidocaine ${lidoNext} <span class="font-normal">instead of amiodarone</span> ${badge(state.counts.lidocaine || 0)}</button>`;
                 html += drugBtn('fluids', 'Fluid 500 ml', 'bg-blue-500 hover:bg-blue-600', 'Fluid 500ml', '', true);
             } else if (state.mode === 'PAEDS' && state.wetflag) {
                 const wf = state.wetflag;
@@ -1526,6 +1551,7 @@
                 const amioDose = state.counts.amiodarone === 0 ? wf.amiodarone : paedsAmio2(wf);
                 const amioMax = state.counts.amiodarone === 0 ? (wf.amioCapped ? 300 : 0) : (wf.weight * 5 > 150 ? 150 : 0);
                 html += drugBtn('amiodarone', `Amiodarone ${amioDose} mg (5 mg/kg${amioMax ? `, max ${amioMax} mg` : ''})`, 'bg-orange-500 hover:bg-orange-600', `Amiodarone ${amioDose}mg`, amioMax ? '(max dose)' : '(5mg/kg)');
+                if (state.currentRhythm === 'SHOCKABLE' && antiArrCount() === 0) html += `<button data-drug="lidocaine" data-drug-name="${esc(`Lidocaine ${paedsLido(wf)} mg (1 mg/kg, alternative to amiodarone)`)}" class="relative col-span-2 w-full bg-white hover:bg-orange-50 text-orange-800 font-semibold py-2.5 px-7 rounded-lg shadow-sm text-sm border border-orange-300 min-h-[44px] lg:min-h-0 lg:py-1.5">Lidocaine ${paedsLido(wf)} mg (1 mg/kg) <span class="font-normal">instead of amiodarone</span> ${badge(state.counts.lidocaine || 0)}</button>`;
                 html += drugBtn('fluids', `Fluid ${wf.fluids} ml (10 ml/kg${wf.fluidsCapped ? `, max ${PAEDS_FLUID_MAX_ML} ml` : ''})`, 'bg-blue-500 hover:bg-blue-600', `Fluid ${wf.fluids}ml`, wf.fluidsCapped ? '(max dose)' : '(10ml/kg)');
                 html += drugBtn('glucose', `Glucose 10% ${wf.glucose} ml (2 ml/kg${wf.glucoseCapped ? `, max ${PAEDS_GLUCOSE_MAX_ML} ml` : ''})`, 'bg-yellow-500 hover:bg-yellow-600', `Glucose ${wf.glucose}ml`, wf.glucoseCapped ? '(10%, max dose)' : '(10%, 2ml/kg)');
             } else if (state.mode === 'PAEDS') {
@@ -1580,8 +1606,8 @@
                             <div class="mb-3 lg:mb-6 p-3 rounded-lg border border-amber-300 bg-amber-50 text-left text-sm text-amber-900 flex flex-wrap items-center justify-between gap-2">
                                 <span><strong>Previous record on this device:</strong> ${esc(MODE_LABEL[saved.mode])}, started ${esc(formatDate(saved.startTime))} ${esc(formatClock(saved.startTime))} – ${esc(outcomeLabel(saved))}</span>
                                 <span class="flex gap-2">
-                                    <button data-action="resume-saved" class="bg-amber-600 hover:bg-amber-700 text-white font-bold py-1 px-3 rounded">Open</button>
-                                    <button data-action="discard-saved" class="bg-white border border-amber-300 text-amber-800 font-bold py-1 px-3 rounded">Clear</button>
+                                    <button data-action="resume-saved" class="bg-amber-600 hover:bg-amber-700 text-white font-bold py-1 px-4 rounded min-h-[44px] lg:min-h-0">Open</button>
+                                    <button data-action="discard-saved" class="bg-white border border-amber-300 text-amber-800 font-bold py-1 px-4 rounded min-h-[44px] lg:min-h-0">Clear</button>
                                 </span>
                             </div>` : ''}
                             <h2 class="text-xl lg:text-2xl font-bold text-slate-700 mb-3 lg:mb-6">Select Protocol</h2>
@@ -1605,7 +1631,7 @@
                                     <input type="number" id="input-weight" placeholder="Weight (kg)" step="0.1" min="0.5" max="150" value="${state.patientWeight || ''}" class="p-2 border rounded w-1/3">
                                     <button data-action="calc-age" class="bg-teal-600 hover:bg-teal-700 text-white font-bold py-2 px-4 rounded w-1/3 shadow">Calculate</button>
                                 </div>
-                                <p class="text-xs text-teal-700">Age estimates weight (APLS, validated to 12 years). Under 1 year: use decimals (0.5 = 6 months). Actual weight overrides the estimate.</p>
+                                <p class="text-xs text-teal-700">Age estimates weight (APLS, validated to 12 years). Under 1 year: use decimals (0.5 = 6 months). Actual weight overrides the estimate. RCUK 2025: parent-reported weight first, then a length tape; ideal body weight if high BMI.</p>
                                 ${wetflagResultsHtml()}
                             </div>` : ''}
 
@@ -1883,7 +1909,7 @@
                                 <button data-action="print-record" class="bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold py-3 px-4 rounded-lg">Print Record</button>
                             </div>
                             <p class="text-xs text-slate-500 mt-8">Use <strong>New Patient</strong> (top right) to clear this record from the device.</p>
-                            <button data-action="undo-end" class="mt-3 text-xs text-slate-400 hover:text-slate-600 underline">Ended by mistake? Resume this record</button>
+                            <button data-action="undo-end" class="mt-3 text-sm text-slate-500 hover:text-slate-700 underline px-4 min-h-[44px]">Ended by mistake? Resume this record</button>
                         </div>`;
                     break;
             }
@@ -1923,6 +1949,7 @@
             roscBtn.classList.toggle('hidden', !inArrest);
             rearrestBtn.classList.toggle('hidden', !(isPostRosc && state.isArrestActive));
             manualCheckBtn.classList.toggle('hidden', !state.isCprInProgress);
+            updateUndoBtn();
             cycleResetBtn.classList.toggle('hidden', !state.isCprInProgress);
             viewSummaryBtn.classList.toggle('hidden', !state.startTime);
             leftPanelCombinedContainer.classList.toggle('hidden', !state.startTime);
@@ -2131,6 +2158,7 @@
             chosen.forEach(id => { state.specialCircs[id] = true; });
             weightEditOpen = false;
             pendingRestore = null;
+            undoPoint = null;
             state.isArrestActive = true;
             state.outcome = 'ONGOING';
             state.startTime = Date.now();
@@ -2141,7 +2169,16 @@
             renderSpecialCircs();
         };
 
+        // An age (or weight) typed on the start screen counts even if Calculate was never pressed
+        const readStartInputs = () => {
+            if (state.mode !== 'PAEDS' || state.startTime) return;
+            const wIn = $('input-weight'), aIn = $('input-age');
+            if (wIn && wIn.value.trim() !== '' && parseFloat(wIn.value) !== state.patientWeight) updatePaedsCalc(wIn.value, 'weight');
+            if (aIn && aIn.value.trim() !== '' && parseFloat(aIn.value) !== state.patientAge) updatePaedsCalc(aIn.value, 'age');
+        };
+
         const handleStartArrest = () => {
+            readStartInputs();
             beginEpisode();
             addLog(`${MODE_LABEL[state.mode]}: resuscitation started`);
             if (state.mode === 'NEO') {
@@ -2175,9 +2212,43 @@
             updateUI();
         };
 
+        // Undo of the last rhythm choice or shock (a wrong tap would otherwise shift every later drug prompt).
+        // Only the fields those two actions change are put back; drugs and notes logged since then are kept.
+        // The log lines are never deleted: they are marked "entered in error" and a correction line is added.
+        const UNDO_FIELDS = ['currentRhythm', 'currentStep', 'shocksDelivered', 'stack', 'stackUsed', 'isCprInProgress', 'cycleCount', 'neoPhase', 'cycleEndsAt'];
+        let undoPoint = null;
+        const beginUndo = (label) => ({ label, logLen: state.log.length, shocks: state.counts.shocks, fields: JSON.stringify(UNDO_FIELDS.map(k => state[k] ?? null)) });
+        const endUndo = (u) => { undoPoint = { ...u, endLen: state.log.length, cycleAfter: state.cycleCount, shocksAfter: state.counts.shocks }; updateUndoBtn(); };
+        const canUndo = () => !!undoPoint && state.isArrestActive && state.outcome === 'ONGOING' && state.mode !== 'NEO'
+            && ['PERFORMING_CPR', 'SHOCKABLE', 'STACKED'].includes(state.currentStep)
+            && state.cycleCount === undoPoint.cycleAfter && state.counts.shocks === undoPoint.shocksAfter;
+        const updateUndoBtn = () => {
+            const btn = $('undo-btn');
+            if (!btn) return;
+            const on = canUndo();
+            btn.classList.toggle('hidden', !on);
+            if (on) $('undo-label').textContent = `Undo ${undoPoint.label.replace(/^rhythm /, '')}`;
+        };
+        const undoLast = () => {
+            if (!canUndo()) return;
+            const u = undoPoint;
+            undoPoint = null;
+            const vals = JSON.parse(u.fields);
+            UNDO_FIELDS.forEach((k, i) => { state[k] = vals[i]; });
+            state.counts.shocks = u.shocks;
+            for (let i = u.logLen; i < u.endLen && i < state.log.length; i++) state.log[i].voided = true;
+            cuesDone = new Set();
+            checkNowUntil = 0;
+            voice.stop();
+            addLog(`Correction: ${u.label} – entered in error (undone)`, { type: 'correction' });
+            setMainActiveTab(guidanceTab);
+            updateUI();
+        };
+
         const handleRhythmChoice = (code) => {
             const r = RHYTHMS[code];
             if (!r || state.currentStep !== 'ASSESS_RHYTHM') return;
+            const u = beginUndo(`rhythm ${r.label}`);
             state.currentRhythm = r.shockable ? 'SHOCKABLE' : 'NON_SHOCKABLE';
             addLog(`Rhythm: ${r.label} (${r.shockable ? 'shockable' : 'non-shockable'})`, { type: 'rhythm', rhythm: r.label });
             if (r.shockable) {
@@ -2186,6 +2257,7 @@
             } else {
                 handleStartCpr();
             }
+            endUndo(u);
         };
 
         // Stacked shocks (after cardiac surgery, catheter laboratory): only for initial VF/pVT, once per record.
@@ -2198,14 +2270,17 @@
         };
         const handleStackShock = () => {
             if (state.currentStep !== 'STACKED' || !state.stack || state.stack.n >= 3) return;
+            const u = beginUndo(`shock ${state.counts.shocks + 1}`);
             state.stack.n++;
             state.counts.shocks++;
             addLog(`Shock ${state.counts.shocks} delivered (stacked shock ${state.stack.n} of up to 3${state.shockEnergy ? `, ${state.shockEnergy} J` : ''})`, { type: 'shock' });
             if (state.stack.n >= 3) { state.stack = null; handleStartCpr(); } else updateUI();
+            endUndo(u);
         };
 
         const handleDeliverShock = () => {
             if (state.currentStep !== 'SHOCKABLE') return;
+            const u = beginUndo(`shock ${state.counts.shocks + 1}`);
             if (stackEligible()) {
                 state.stack = { n: 1 };
                 state.stackUsed = true;
@@ -2214,6 +2289,7 @@
                 addLog(`Shock 1 delivered (stacked shock 1 of up to 3${state.shockEnergy ? `, ${state.shockEnergy} J` : ''}; ${stackedCirc().name})`, { type: 'shock' });
                 state.currentStep = 'STACKED';
                 updateUI();
+                endUndo(u);
                 return;
             }
             state.shocksDelivered++;
@@ -2225,6 +2301,7 @@
                 : (state.wetflag ? ` (${state.wetflag.energyText})` : ' (4 J/kg)');
             addLog(`Shock ${state.counts.shocks} delivered${energy}${state.counts.shocks !== state.shocksDelivered ? ` – shock ${state.shocksDelivered} for adrenaline and amiodarone timing (stacked shocks count as one)` : ''}`, { type: 'shock' });
             handleStartCpr();
+            endUndo(u);
         };
 
         const handleStartCpr = (neoPhase = null) => {
@@ -2244,6 +2321,7 @@
 
         const handleRosc = () => {
             if (!state.isArrestActive || state.outcome !== 'ONGOING') return;
+            undoPoint = null;
             state.roscTimes.push(Date.now());
             state.stack = null;
             state.outcome = 'ROSC';
@@ -2433,7 +2511,7 @@
         const WITNESSED_OPTIONS = ['', 'Witnessed', 'Unwitnessed', 'Not known'];
         const detailsFilled = () => Object.values(state.details || {}).some(v => v && String(v).trim());
         const recordEntries = () => state.log.filter(e => ['drug', 'shock', 'airway', 'intervention'].includes(e.type));
-        const initialRhythm = () => (state.log.find(e => e.type === 'rhythm') || {}).rhythm || '';
+        const initialRhythm = () => (state.log.find(e => e.type === 'rhythm' && !e.voided) || {}).rhythm || '';
 
         // Active pathways for the record: each action with its time, and the actions not ticked
         const circRecord = () => state.mode === 'NEO' ? [] : activeCircs().map(sc => {
@@ -2460,7 +2538,7 @@
             const section = (title, inner) => `<div class="border-t border-slate-200 pt-3"><h3 class="font-bold text-slate-700 mb-2">${title}</h3>${inner}</div>`;
             const row = e => `<tr class="${e.voided ? 'line-through text-slate-400' : ''}"><td class="pr-3 font-mono whitespace-nowrap align-top">${formatClock(e.t)}</td><td class="pr-3 font-mono whitespace-nowrap align-top text-slate-500">${tPlus(e.t)}</td><td>${esc(e.message ?? e.label)}${e.voided ? ' <span class="text-red-500 text-xs">(entered in error)</span>' : ''}</td></tr>`;
 
-            const totals = [['Adrenaline', 'adrenaline'], ['Amiodarone', 'amiodarone'], ['Fluid', 'fluids'], ['Glucose', 'glucose'], ['IV/IO access', 'access'], ['SGA', 'sga'], ['ETT', 'ett']]
+            const totals = [['Adrenaline', 'adrenaline'], ['Amiodarone', 'amiodarone'], ['Lidocaine', 'lidocaine'], ['Fluid', 'fluids'], ['Glucose', 'glucose'], ['IV/IO access', 'access'], ['SGA', 'sga'], ['ETT', 'ett']]
                 .filter(([, k]) => state.counts[k] > 0).map(([l, k]) => `${l} ×${state.counts[k]}`).join(' · ');
 
             const fields = DETAIL_FIELDS.map(([key, label, type]) => {
@@ -2590,6 +2668,7 @@
         const restoreSaved = (auto = false) => {
             const s = pendingRestore;
             if (!s) return;
+            undoPoint = null;
             const { savedAt, ...rest } = s;
             state = { ...newState(s.mode), ...rest, counts: { ...blankCounts(), ...s.counts }, details: { ...blankDetails(), ...(s.details || {}) } };
             // Records saved before the pathways: the two hypothermia cards become the one temperature-driven pathway
@@ -2630,6 +2709,7 @@
             checkNowUntil = 0;
             state = newState(state.mode);
             pendingRestore = null;
+            undoPoint = null;
             try { _storage.removeItem(STORAGE_KEY); } catch (e) { /* ignore */ }
             handoverNotes.value = '';
             customInterventionInput.value = '';
@@ -2683,7 +2763,7 @@
                 case 'protocol': setProtocol(b.dataset.mode); break;
                 case 'calc-age': updatePaedsCalc($('input-age').value, 'age'); break;
                 case 'start': handleStartArrest(); break;
-                case 'pre-arrived': state.currentStep = 'PRE_ARREST_INFO'; updateUI(); break;
+                case 'pre-arrived': readStartInputs(); state.currentStep = 'PRE_ARREST_INFO'; updateUI(); break;
                 case 'pre-back': state.currentStep = 'START'; updateUI(); break;
                 case 'pre-continue': handleContinueFromPreArrest(); break;
                 case 'rhythm': handleRhythmChoice(b.dataset.rhythm); break;
@@ -2724,6 +2804,11 @@
                 case 'copy-record': copyFullRecord(b); break;
                 case 'print-record': printRecord(); break;
                 case 'undo-end': undoEnd(); break;
+                case 'give': {
+                    const target = interventionsButtonsGrid.querySelector(`button[data-drug="${b.dataset.drug}"]`);
+                    if (target) target.click();
+                    break;
+                }
                 case 'resume-saved': restoreSaved(false); break;
                 case 'discard-saved':
                     pendingRestore = null;
@@ -2740,6 +2825,7 @@
 
         manualCheckBtn.addEventListener('click', handleManualCheck);
         roscBtn.addEventListener('click', handleRosc);
+        $('undo-btn').addEventListener('click', undoLast);
         rearrestBtn.addEventListener('click', handleRearrest);
         endArrestBtn.addEventListener('click', handleEndArrest);
 
@@ -2835,7 +2921,7 @@
                         }
                     }
                 } else {
-                    state.counts[drug]++;
+                    state.counts[drug] = (state.counts[drug] || 0) + 1;
                     addLog(`${drugName} given`, { type: 'drug', key: drug });
                 }
             }
@@ -2906,12 +2992,12 @@
             html += reversibleCauses.map(item => `
                 <div class="grid grid-cols-[1fr_3.25rem_3.25rem] gap-1 items-center text-sm leading-tight py-px border-b border-slate-100">
                     <div class="font-medium text-slate-700">${item.name}</div>
-                    <div class="flex justify-center">
+                    <label class="flex justify-center items-center min-h-[44px] lg:min-h-0 cursor-pointer">
                         <input type="checkbox" data-cause="${item.name}" data-kind="treated" ${state.reversiblesTreated[item.name] ? 'checked' : ''} class="w-5 h-5 rounded border-gray-300 text-green-600 focus:ring-green-500" aria-label="${item.name} treated">
-                    </div>
-                    <div class="flex justify-center">
+                    </label>
+                    <label class="flex justify-center items-center min-h-[44px] lg:min-h-0 cursor-pointer">
                         <input type="checkbox" data-cause="${item.name}" data-kind="likely" ${state.reversiblesLikely[item.name] ? 'checked' : ''} class="w-5 h-5 rounded border-gray-300 text-red-600 focus:ring-red-500" aria-label="${item.name} likely">
-                    </div>
+                    </label>
                 </div>`).join('');
             $('causes-checklist').innerHTML = html;
         };
@@ -3019,7 +3105,7 @@
                     <button type="button" data-step="${st.id}" ${full ? 'disabled' : ''} class="path-step flex-1 min-w-0 text-left rounded-lg border-2 px-3 py-2 text-base font-semibold leading-snug ${done ? 'bg-green-50 border-green-400 text-green-900' : (waits ? 'bg-white border-slate-200 text-slate-500' : 'bg-white border-amber-300 hover:bg-amber-50 text-slate-800')}">
                         <span class="break-words">${done ? '✓ ' : '☐ '}${esc(stepText(st))}</span>${when}
                     </button>
-                    ${done ? `<button type="button" data-step-undo="${st.id}" class="shrink-0 text-xs text-slate-500 underline px-1" title="Recorded in error">undo</button>` : ''}
+                    ${done ? `<button type="button" data-step-undo="${st.id}" class="shrink-0 text-xs text-slate-500 underline px-3 min-h-[44px] lg:min-h-0" title="Recorded in error">undo</button>` : ''}
                 </li>`;
         };
 
@@ -3235,8 +3321,20 @@
         populateReversible();
         renderSpecialCircs();
         setSoundButton();
-        if (pendingRestore && pendingRestore.isArrestActive) {
-            restoreSaved(true); // an arrest was in progress: go straight back to it
+        if (pendingRestore && pendingRestore.isArrestActive && Date.now() - (pendingRestore.savedAt || 0) <= AUTO_RESTORE_MAX_AGE_MS) {
+            restoreSaved(true); // an arrest was in progress moments ago: go straight back to it
+        } else if (pendingRestore && pendingRestore.isArrestActive) {
+            updateUI();
+            const mins = Math.round((Date.now() - (pendingRestore.savedAt || 0)) / 60000);
+            const ago = mins >= 120 ? `${Math.round(mins / 60)} hours` : (mins >= 60 ? `1 hour ${mins - 60} min` : `${mins} min`);
+            showDialog({
+                title: 'Unfinished record on this device',
+                message: `${MODE_LABEL[pendingRestore.mode]}, started ${formatDate(pendingRestore.startTime)} ${formatClock(pendingRestore.startTime)}, last used ${ago} ago. Is this the same patient?`,
+                buttons: [
+                    { label: 'New patient (start screen)', value: 'new', cls: 'bg-slate-800 hover:bg-slate-900 text-white' },
+                    { label: 'Same patient – continue this record', value: 'continue', cls: 'bg-amber-500 hover:bg-amber-600 text-white' }
+                ]
+            }).then(v => { if (v === 'continue' && pendingRestore) restoreSaved(false); });
         } else {
             updateUI();
         }
