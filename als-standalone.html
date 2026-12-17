@@ -774,6 +774,18 @@
             { id: 'tension-pneumo', name: 'Tension Pneumothorax' },
         ];
 
+        // Pad position. Adult: RCUK 2025 ALS. Child: RCUK 2025 paediatric life support ("Use the anteroposterior
+        // position in infants and children weighing less than 25 kg"; either position above that).
+        const padText = () => {
+            if (state.mode !== 'PAEDS') return 'Pad placement (RCUK 2025): sternal pad below right clavicle; lateral pad mid-axillary line, directly under the armpit (V6 position).';
+            const ap = 'front pad mid-chest just left of the sternum, back pad in the middle of the back between the shoulder blades';
+            const al = 'one pad below the right clavicle, the other in the left armpit';
+            const w = state.wetflag ? state.wetflag.weight : null;
+            if (w && w < 25) return `Pad placement (RCUK 2025), under 25 kg: front and back – ${ap}. Pads must not touch.`;
+            if (w) return `Pad placement (RCUK 2025), 25 kg or more: ${al}; or front and back. Avoid breast tissue in adolescents.`;
+            return `Pad placement (RCUK 2025): under 25 kg front and back – ${ap}. 25 kg or more: ${al}, or front and back. Pads must not touch.`;
+        };
+
         const RHYTHMS = {
             VF: { label: 'VF', shockable: true },
             PVT: { label: 'Pulseless VT', shockable: true },
@@ -1387,7 +1399,7 @@
                 if (hypoSevere() && state.currentRhythm === 'SHOCKABLE' && state.shocksDelivered >= 3) {
                     li('text-sky-700 font-bold', 'Hypothermia < 30 °C: no further shocks until > 30 °C');
                 }
-                if (state.mode === 'PAEDS' && state.counts.ett > 0) li('text-slate-600', 'Tube problems? DOPE (Displacement, Obstruction, Pneumothorax, Equipment)');
+                if (state.mode === 'PAEDS' && state.counts.ett > 0) li('text-slate-600', 'Tube problems? DOPES (Displacement, Obstruction, Pneumothorax, Equipment, Stomach / stacked breaths / sedation)');
                 // RCUK 2025 special circumstances: prepare early, perform resuscitative hysterotomy as soon as possible.
                 // Local decision (Nov 2026): deliver as soon as possible after the 2nd CPR cycle.
                 if (sc.pregnancy && !stepDone('pregnancy', 'hysterotomy')) li('text-pink-700 font-bold', state.cycleCount >= 3
@@ -1778,7 +1790,7 @@
                                 <i data-lucide="zap" class="w-8 h-8 mr-2"></i> Deliver Shock ${state.counts.shocks + 1}
                             </button>
                             ${stackEligible() ? `<p id="stack-note" class="mt-3 p-2 bg-amber-50 border-2 border-amber-400 rounded-lg text-amber-900 text-base font-semibold">${esc(stackedCirc().name)}: up to 3 consecutive shocks for initial VF/pVT. After this shock the app asks whether to shock again before CPR.</p>` : ''}
-                            <p class="text-base text-slate-600 mt-4 max-w-lg mx-auto">Pad placement (RCUK 2025): sternal pad below right clavicle; lateral pad mid-axillary line, directly under the armpit (V6 position).</p>
+                            <p id="pad-note" class="text-base text-slate-600 mt-4 max-w-lg mx-auto">${esc(padText())}</p>
                             <button data-action="shock-back" class="mt-4 text-sm text-slate-500 hover:text-slate-700 underline">Not shocked – back to rhythm check</button>
                         </div>`;
                     break;
@@ -1863,8 +1875,8 @@
                             <div><p class="font-semibold text-slate-700">A - Airway</p><ul class="list-disc list-inside text-sm text-slate-600 ml-2"><li>Maintain patent airway.</li><li>Intubate if unconscious (avoid hyperventilation).</li></ul></div>
                             <div><p class="font-semibold text-slate-700">B - Breathing</p><ul class="list-disc list-inside text-sm text-slate-600 ml-2"><li>Aim SpO<sub>2</sub> 94-98%.</li><li>Aim normal PaCO<sub>2</sub> (4.7-6.0 kPa).</li><li>Protective lung ventilation strategy.</li></ul></div>
                             <div><p class="font-semibold text-slate-700">C - Circulation</p><ul class="list-disc list-inside text-sm text-slate-600 ml-2"><li>12-lead ECG: Urgent PCI for STEMI?</li><li>Aim SBP &gt; 100 mmHg or MAP &gt; 60-65 mmHg.</li><li>Fluid bolus / Vasopressors (Noradrenaline).</li></ul></div>
-                            <div><p class="font-semibold text-slate-700">D - Disability</p><ul class="list-disc list-inside text-sm text-slate-600 ml-2"><li>Control Glucose (4-10 mmol/L).</li><li>Treat Seizures.</li><li>Sedation for shivering/agitation.</li></ul></div>
-                            <div><p class="font-semibold text-slate-700">E - Exposure / Temperature</p><ul class="list-disc list-inside text-sm text-slate-600 ml-2"><li>Temperature control if comatose (36-72 h).</li><li>Maintain temp &le; 37.5&deg;C (prevent fever).</li></ul></div>
+                            <div><p class="font-semibold text-slate-700">D - Disability</p><ul class="list-disc list-inside text-sm text-slate-600 ml-2"><li>Maintain normoglycaemia (standard glucose protocol).</li><li>Treat Seizures.</li><li>Sedation for shivering/agitation.</li></ul></div>
+                            <div><p class="font-semibold text-slate-700">E - Exposure / Temperature</p><ul class="list-disc list-inside text-sm text-slate-600 ml-2"><li>If comatose: actively prevent fever, temperature &le; 37.5&deg;C.</li><li>Prevent fever for at least 72 h (RCUK algorithm, March 2026; guideline text says 36&ndash;72 h).</li></ul></div>
                             </div>
                             <div class="mt-4 pt-4 border-t border-green-200">
                                 <a href="https://www.resus.org.uk/sites/default/files/2026-03/RCUK%20G2025%20ADULT%20PRC%20March%20V3.pdf" target="_blank" rel="noopener" class="inline-flex items-center justify-center w-full px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded-md shadow-sm transition-colors">

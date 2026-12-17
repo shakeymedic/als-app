@@ -250,6 +250,81 @@ for (const file of FILES) {
   check((await log(p)).includes('Fluid 300 ml (10 ml/kg) given'), 'PLS: doses after the correction use the new weight');
   check(p.errs.length === 0, 'no page errors (PLS weight correction)', p.errs.join(' | '));
 
+  // --- December 2026 review: double taps, typed weight kept, tube sizes, pad position, saved-record checks
+  {
+    // Double tap on ROSC at a rhythm check must not also log a re-arrest
+    let q = await fresh();
+    await q.click('#start-arrest-btn');
+    let box = await q.locator('#rosc-btn').boundingBox();
+    await q.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await q.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    check(await S(q, () => state.outcome + ',' + state.rearrestTimes.length) === 'ROSC,0', 'double tap on ROSC does not log a re-arrest', await S(q, () => state.outcome + ',' + state.rearrestTimes.length));
+    await q.waitForTimeout(600);
+    await q.click('#rearrest-btn');
+    check(await S(q, () => state.rearrestTimes.length) === 1, 'a deliberate Re-arrest tap half a second later still works');
+
+    // Double tap on End Arrest on a phone must not choose an outcome
+    q = await fresh({ width: 360, height: 640 });
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
+    await q.locator('#end-arrest-btn').scrollIntoViewIfNeeded();
+    box = await q.locator('#end-arrest-btn').boundingBox();
+    await q.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await q.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    check(await S(q, () => state.outcome) === 'ONGOING' && await q.isVisible('#app-dialog'), 'double tap on End Arrest leaves the outcome question open', await S(q, () => state.outcome));
+    await q.waitForTimeout(600);
+    await dialogChoose(q, 'Cancel');
+    check(await q.isHidden('#app-dialog'), 'the outcome question still answers to a later tap');
+    // Keyboard activation is never treated as a double tap
+    await q.focus('#rosc-btn'); await q.keyboard.press('Enter');
+    check(await S(q, () => state.outcome) === 'ROSC', 'keyboard Enter on a button still works');
+
+    // WETFLAG: a typed weight is not replaced by the age estimate
+    q = await fresh();
+    await q.click('button[data-mode="PAEDS"]');
+    await q.fill('#input-age', '5'); await q.fill('#input-weight', '25'); await q.click('button[data-action="calc-age"]');
+    check(await S(q, () => [state.patientWeight, state.weightSource, state.patientAge].join()) === '25,entered,5', 'WETFLAG: typed weight kept when Calculate is pressed with an age', await S(q, () => [state.patientWeight, state.weightSource, state.patientAge].join()));
+    check((await text(q, '#wetflag-results')).includes('cuffed 4.5–5.0 mm'), 'tube size between two sizes is shown as both', await text(q, '#wetflag-results'));
+    await q.fill('#input-weight', ''); await q.locator('#input-weight').blur();
+    check(await S(q, () => [state.patientWeight, state.weightSource].join()) === '18,estimated from age', 'WETFLAG: emptying the weight box goes back to the age estimate');
+    await q.fill('#input-weight', '0.2'); await q.locator('#input-weight').blur();
+    check(await S(q, () => state.patientWeight) === 18, 'WETFLAG: weight under 0.5 kg refused');
+    await q.fill('#input-age', '6'); await q.fill('#input-weight', '25'); await q.locator('#input-weight').blur(); await q.click('button[data-action="calc-age"]');
+    check((await text(q, '#wetflag-results')).includes('cuffed 5.0 mm (uncuffed 5.5 mm)'), 'tube size on an exact size is shown as one size', await text(q, '#wetflag-results'));
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-vf-btn');
+    check((await text(q, '#pad-note')).includes('25 kg or more') && (await text(q, '#pad-note')).includes('left armpit'), 'PLS pads: 25 kg or more wording', await text(q, '#pad-note'));
+    q = await fresh();
+    await q.click('button[data-mode="PAEDS"]'); await q.fill('#input-weight', '12'); await q.locator('#input-weight').blur();
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-vf-btn');
+    check((await text(q, '#pad-note')).includes('under 25 kg: front and back'), 'PLS pads: front and back under 25 kg', await text(q, '#pad-note'));
+    await q.click('#deliver-shock-btn'); await q.click('button[data-intervention="airway_ett"]');
+    check((await text(q, '#guidance-content')).includes('DOPES'), 'PLS: DOPES shown with a tracheal tube');
+    q = await fresh();
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-vf-btn');
+    check((await text(q, '#pad-note')).includes('V6 position'), 'adult pad wording unchanged');
+    await q.click('#deliver-shock-btn'); await q.click('#rosc-btn');
+    { const pr = await text(q, '#guidance-content');
+      check(pr.includes('Maintain normoglycaemia') && !pr.includes('4-10 mmol'), 'adult post-ROSC: glucose wording follows RCUK 2025 (no numeric range)', pr);
+      check(pr.includes('Prevent fever for at least 72 h'), 'adult post-ROSC: fever prevention for at least 72 h (RCUK algorithm March 2026)', pr); }
+
+    // Adult hypothermia below 30 °C: logging adrenaline adds the RCUK warning
+    q = await fresh();
+    await q.click('#start-arrest-btn'); await q.click('#special-circs-tab'); await q.click('[data-circ="hypothermia"]');
+    await q.click('[data-hypo-estimate="severe"]'); await q.click('#guidance-tab'); await q.click('#rhythm-pea-btn');
+    await q.click('button[data-drug="adrenaline"]');
+    check((await log(q)).some(m => m.includes('RCUK advises giving adrenaline once the core temperature reaches 30 °C')), 'adult hypothermia < 30 °C: warning logged when adrenaline is given');
+
+    // A saved record with markup in a number field is not written into the page as markup
+    q = await fresh();
+    await q.click('button[data-mode="PAEDS"]'); await q.fill('#input-weight', '20'); await q.locator('#input-weight').blur();
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
+    await S(q, () => { const s = JSON.parse(localStorage.getItem('resus-assist-session-v2')); s.patientAge = '"><img src=x onerror="window.__xss=1">'; s.counts.adrenaline = '<img src=x onerror="window.__xss=1">'; localStorage.setItem('resus-assist-session-v2', JSON.stringify(s)); window.onbeforeunload = null; });
+    const q2 = await fresh({ keepStorageFrom: q.context() });
+    await q2.waitForTimeout(200);
+    check(await S(q2, () => !window.__xss && state.patientAge === null && state.counts.adrenaline === 0 && state.patientWeight === 20), 'saved record: non-numeric values are dropped, not written into the page', await S(q2, () => JSON.stringify([window.__xss, state.patientAge, state.counts.adrenaline, state.patientWeight])));
+    await S(q2, () => { const s = JSON.parse(localStorage.getItem('resus-assist-session-v2')); s.mode = 'NOPE'; localStorage.setItem('resus-assist-session-v2', JSON.stringify(s)); });
+    check(await S(q2, () => loadSaved()) === null, 'saved record with an unknown protocol is not reopened');
+  }
+
   // --- Weight corrected during neonatal resuscitation (starts on an assumed 3.5 kg)
   p = await fresh();
   await p.click('button[data-mode="NEO"]');

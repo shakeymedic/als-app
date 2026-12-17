@@ -1,0 +1,8 @@
+# Security headers for the website (Netlify). The app is one page with its script inline, so scripts and
+# styles in the page itself are allowed; everything else is limited to this site, plus the EM Evidence logo.
+# No frame-ancestors rule: the app is shown inside emevidence.org.
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://raw.githubusercontent.com; font-src 'self' data:; connect-src 'self' https://raw.githubusercontent.com; object-src 'none'; base-uri 'self'; form-action 'none'
