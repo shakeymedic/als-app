@@ -856,7 +856,7 @@ for (const file of FILES) {
     await q.click('#start-arrest-btn');
     for (let i = 0; i < 3; i++) { await q.click('#rhythm-vf-btn'); await q.click('#deliver-shock-btn'); if (i < 2) await q.clock.runFor(121000); }
     let g = await text(q, '#guidance-content');
-    check(g.includes('Give adrenaline') && g.includes('or lidocaine 100 mg'), 'after the 3rd shock the prompt offers amiodarone or lidocaine 100 mg', g);
+    check(g.includes('Give adrenaline') && g.includes('alternative: lidocaine 100 mg'), 'after the 3rd shock the prompt is amiodarone, with lidocaine 100 mg as a small-text alternative', g);
     await q.click('button[data-action="give"][data-drug="adrenaline"]');
     check(await S(q, () => state.counts.adrenaline) === 1 && (await log(q)).includes('Adrenaline 1 mg given'), 'Given in the adrenaline prompt logs the same dose as the drug button');
     check(!(await text(q, '#guidance-content')).includes('Give adrenaline'), 'adrenaline prompt clears after Given');
