@@ -54,7 +54,7 @@ Published by West Midlands Evidence Based Emergency Medicine Ltd (EM Evidence).
 
 Points checked against the code on 29 October 2026: the three protocols, arrest and cycle timers, spoken
 countdown with the sound switch, metronome, shock energies, drug and intervention buttons with undo, reversible causes
-and special circumstances, "Patient Arrived in Arrest" with pre-arrival counts, WETFLAG, neonatal steps,
+and special circumstances, "Already in arrest (handover)" with pre-arrival counts, WETFLAG, neonatal steps,
 post-resuscitation care, copy and print of the record, handover notes, 12-hour expiry.
 
 ## Graphics (Play's rules)
