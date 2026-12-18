@@ -455,7 +455,7 @@ for (const file of FILES) {
     check(card.includes('every 8 min (6–10 min)') && card.includes('100 mg') && card.includes('after 8 min'), 'PLS hypothermia 30–35 card: 8-min adrenaline, 2nd amiodarone after 8 min', card);
     await q.click('#guidance-tab');
     for (let i = 0; i < 3; i++) { await q.click('#rhythm-vf-btn'); await q.click('#deliver-shock-btn'); if (i < 2) await q.clock.runFor(121000); }
-    await q.click('button[data-drug="adrenaline"]'); await q.click('button[data-drug="amiodarone"]');
+    await q.click('button[data-drug="adrenaline"]'); await q.waitForTimeout(600); /* the next Given button moves into the same spot: the double-tap guard ignores a tap within half a second */ await q.click('button[data-drug="amiodarone"]');
     await q.clock.runFor(121000); await q.click('#rhythm-vf-btn'); await q.click('#deliver-shock-btn');
     await q.clock.runFor(121000); await q.click('#rhythm-vf-btn'); await q.click('#deliver-shock-btn'); // 5th shock, ~4 min after amiodarone
     let hg = await text(q, '#guidance-content');
