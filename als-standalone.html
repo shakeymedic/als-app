@@ -1433,6 +1433,30 @@
                 li('text-slate-700', 'Confirm airway with waveform capnography');
             }
 
+            // "This cycle" reminders and one "Coming next" line (wording agreed 18 Dec 2026). They follow the algorithm the
+            // app already applies, disappear once the step is logged, and never add more than three lines.
+            // Not with the traumatic arrest pathway: its own action grid takes priority and fills the panel
+            if (state.mode !== 'NEO' && state.outcome === 'ONGOING' && !activeCircs().some(c => c.expanded && !circUsesPaeds(c))) {
+                if (state.counts.access === 0) li('this-cycle text-slate-700 text-base font-semibold', 'Get IV or IO access');
+                if (!hasAdvancedAirway()) li('this-cycle text-slate-700 text-base font-semibold', 'Airway: supraglottic airway or tracheal tube, with waveform capnography');
+                let next = '';
+                const paeds = state.mode === 'PAEDS', wf = state.wetflag;
+                if (state.currentRhythm === 'SHOCKABLE' && !hypoBand() && !adr.withheld) {
+                    if (state.shocksDelivered === 2) {
+                        const parts = [];
+                        if (adr.count === 0) parts.push(`adrenaline ${adrenalineDoseText()}`);
+                        if (antiArrCount() === 0) parts.push(`amiodarone ${paeds ? (wf ? `${wf.amiodarone} mg` : '5 mg/kg') : '300 mg'}`);
+                        if (parts.length) next = `After the next shock (3rd): ${parts.join(' and ')}`;
+                    } else if (state.shocksDelivered === 4 && state.counts.amiodarone === 1 && antiArrCount() === 1) {
+                        next = `After the next shock (5th): amiodarone ${paeds ? (wf ? `${paedsAmio2(wf)} mg` : '5 mg/kg (max 150 mg)') : '150 mg'}`;
+                    }
+                }
+                if (!next && adr.count > 0 && !adr.due && !adr.withheld && adr.since !== null) {
+                    next = `Adrenaline due again in about ${Math.max(1, Math.round((adr.interval - adr.since) / 60))} min`;
+                }
+                if (next) li('coming-next text-slate-600 text-base', `<span class="font-bold">Coming next:</span> ${esc(next)}`);
+            }
+
             if (!items.length) return '';
             return `
                 <div class="mt-3 bg-yellow-50 px-4 py-3 rounded-xl border-4 border-yellow-400 text-left">

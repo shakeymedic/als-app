@@ -933,6 +933,34 @@ for (const file of FILES) {
     check(q.errs.length === 0, 'no page errors (quick wins)', q.errs.join(' | '));
   }
 
+  // --- "This cycle" reminders and the "Coming next" line (wording agreed 18 Dec 2026)
+  {
+    const q = await fresh();
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-vf-btn'); await q.click('#deliver-shock-btn');
+    let g = await text(q, '#guidance-content');
+    check(g.includes('Get IV or IO access') && g.includes('Airway: supraglottic airway or tracheal tube, with waveform capnography') && !g.includes('Coming next'), 'first cycle: access and airway reminders, nothing coming next yet', g);
+    await q.click('button[data-intervention="access"]'); await q.click('button[data-intervention="airway_sga"]');
+    g = await text(q, '#guidance-content');
+    check(!g.includes('Get IV or IO access') && !g.includes('Airway: supraglottic'), 'reminders go once access and an airway are logged', g);
+    await q.clock.runFor(121000); await q.click('#rhythm-vf-btn'); await q.click('#deliver-shock-btn');
+    g = await text(q, '#guidance-content');
+    check(g.includes('Coming next: After the next shock (3rd): adrenaline 1 mg and amiodarone 300 mg'), 'after the 2nd shock: coming next names the 3rd-shock drugs', g);
+    await q.clock.runFor(121000); await q.click('#rhythm-vf-btn'); await q.click('#deliver-shock-btn');
+    await q.click('#interventions-buttons-grid button[data-drug="adrenaline"]'); await q.waitForTimeout(600); await q.click('#interventions-buttons-grid button[data-drug="amiodarone"]');
+    g = await text(q, '#guidance-content');
+    check(g.includes('Coming next: Adrenaline due again in about 3 min'), 'after adrenaline: coming next counts down to the next dose', g);
+    await q.clock.runFor(121000); await q.click('#rhythm-vf-btn'); await q.click('#deliver-shock-btn');
+    g = await text(q, '#guidance-content');
+    check(g.includes('Coming next: After the next shock (5th): amiodarone 150 mg'), 'after the 4th shock: coming next names the second amiodarone dose', g);
+    check(await S(q, () => document.querySelectorAll('#considerations li.this-cycle, #considerations li.coming-next').length) <= 3, 'never more than three extra lines');
+    check(q.errs.length === 0, 'no page errors (coming next)', q.errs.join(' | '));
+    const c = await fresh();
+    await c.click('button[data-mode="PAEDS"]'); await c.fill('#input-weight', '20'); await c.locator('#input-weight').blur();
+    await c.click('#start-arrest-btn'); await c.click('#rhythm-vf-btn'); await c.click('#deliver-shock-btn');
+    await c.clock.runFor(121000); await c.click('#rhythm-vf-btn'); await c.click('#deliver-shock-btn');
+    check((await text(c, '#guidance-content')).includes('After the next shock (3rd): adrenaline 200 mcg') && (await text(c, '#guidance-content')).includes('amiodarone 100 mg'), 'child: coming next uses the calculated doses', await text(c, '#guidance-content'));
+  }
+
   // --- Mobile: rhythm buttons visible without scrolling
   p = await fresh({ width: 390, height: 844 });
   await p.click('#start-arrest-btn');
