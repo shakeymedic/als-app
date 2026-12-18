@@ -59,6 +59,23 @@
             #timer-title { display: none; }
             #cpr-cycle-timer-large { font-size: 4rem !important; line-height: 1; margin: 0.75rem 0 !important; }
         }
+        /* Phone during an arrest (body.has-bar): a fixed bar keeps adrenaline, amiodarone and ROSC under the thumb;
+           the title row, the second countdown and the duplicate ROSC buttons go; reversible causes are chips in the guidance. */
+        @media (max-width: 1023px) {
+            body.has-bar { padding-bottom: 84px; }
+            body.has-bar > header { display: none; }
+            body.has-bar #rosc-btn, body.has-bar #assess-rosc-btn { display: none !important; }
+            body.has-bar #cpr-cycle-timer-large { display: none !important; }
+            body.has-bar #cpr-cycle-timer-small { font-size: 3rem; line-height: 1; }
+            body.has-bar #toast { bottom: 96px; }
+            #reversible-causes-container { display: none !important; }
+            #left-panel-combined { scroll-margin-top: 170px; }
+            /* After ROSC the controls (Re-arrest, End Arrest) come straight under the timer */
+            body.post-rosc #controls-panel { order: 2; }
+            body.post-rosc #main-panel { order: 3; }
+            #settings-row.moved { justify-content: center; margin-top: 12px; }
+        }
+        @media (min-width: 1024px) { #phone-bar { display: none !important; } }
         /* Phone start screen: fits on one screen with no scrolling. End Arrest can't be used before the
            arrest starts, so the Controls card (and the footer) wait until it does. */
         @media (max-width: 1023px) {
@@ -172,6 +189,16 @@
         </div>
     </div>
 
+    <!-- Phones only: the four things used most during an arrest, always within reach (see renderBar()) -->
+    <div id="phone-bar" class="hidden fixed bottom-0 inset-x-0 z-[90] bg-white border-t-2 border-slate-300 shadow-2xl px-2 pt-2 no-print" style="padding-bottom: max(8px, env(safe-area-inset-bottom))">
+        <div id="phone-bar-grid" class="grid grid-cols-4 gap-2">
+            <button id="bar-adrenaline" type="button" data-bar="adrenaline" class="relative bg-purple-500 text-white font-bold rounded-lg min-h-[56px] px-1 text-sm leading-tight flex flex-col items-center justify-center"></button>
+            <button id="bar-amiodarone" type="button" data-bar="amiodarone" class="relative bg-orange-500 text-white font-bold rounded-lg min-h-[56px] px-1 text-sm leading-tight flex flex-col items-center justify-center"></button>
+            <button id="bar-rosc" type="button" data-bar="rosc" class="bg-green-500 text-white font-bold rounded-lg min-h-[56px] px-1 text-sm leading-tight"></button>
+            <button id="bar-more" type="button" data-bar="more" class="bg-slate-200 text-slate-800 font-bold rounded-lg min-h-[56px] px-1 text-sm leading-tight border border-slate-300">More drugs &amp; airway</button>
+        </div>
+    </div>
+
     <div id="toast" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-[300] hidden bg-slate-800 text-white text-lg font-bold px-6 py-3 rounded-xl shadow-2xl no-print max-w-[92vw] text-center"></div>
 
     <!-- Countdown to the rhythm / pulse check (see tick()) -->
@@ -269,7 +296,7 @@
                         <div class="flex items-center bg-amber-100 text-amber-900 border border-amber-400 rounded-lg px-2 py-0.5 font-bold"><i data-lucide="alert-triangle" class="h-5 w-5 mr-2 hidden sm:block"></i> Special<span class="hidden sm:inline">&nbsp;circumstance</span><span class="sm:hidden">&nbsp;circs</span> <span id="circ-count" class="hidden ml-2 bg-amber-600 text-white text-xs font-bold px-1.5 rounded-full">0</span></div>
                     </button>
                 </nav>
-                <div class="flex items-center flex-wrap gap-2 pb-1">
+                <div id="settings-row" class="flex items-center flex-wrap gap-2 pb-1">
                     <button id="sound-btn" class="bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold py-2 px-3 rounded-lg border border-slate-300 flex items-center min-h-[44px] lg:min-h-0" title="Spoken countdown and beeps before each rhythm / pulse check">
                         <i data-lucide="volume-2" class="w-4 h-4 mr-1"></i> Countdown sound: On
                     </button>
@@ -1521,7 +1548,8 @@
             patientInfoDisplay.classList.toggle('hidden', !html);
         };
 
-        const renderInterventionButtons = () => {
+        const renderInterventionButtons = () => { drawInterventionButtons(); renderBar(); };
+        const drawInterventionButtons = () => {
             if (!state.isArrestActive) { interventionsButtonsGrid.innerHTML = ''; return; }
             let html = '';
             // Undo ("-") sits top-left and the count top-right, so neither covers the drug name
@@ -1607,8 +1635,10 @@
             interventionsButtonsGrid.innerHTML = html;
         };
 
+        // Laptops show these lists open; phones show one line that opens on a tap, so the next button stays on screen
+        const wideOpen = () => (window.matchMedia('(min-width: 1024px)').matches ? 'open' : '');
         const wetflagResultsHtml = () => state.wetflag
-            ? `<div id="wetflag-results" class="text-sm text-teal-900 mt-3 p-2 bg-white rounded border border-teal-300 grid grid-cols-1 lg:grid-cols-2 gap-x-4 gap-y-1">${paedsInfoLines().map(l => `<div>${esc(l)}</div>`).join('')}</div>`
+            ? `<details id="wetflag-results" ${wideOpen()} class="text-sm text-teal-900 mt-3 p-2 bg-white rounded border border-teal-300"><summary class="font-semibold cursor-pointer py-1.5 lg:hidden">${state.wetflag.weight} kg – doses ready (tap to show)</summary><div class="grid grid-cols-1 lg:grid-cols-2 gap-x-4 gap-y-1">${paedsInfoLines().map(l => `<div>${esc(l)}</div>`).join('')}</div></details>`
             : '<div id="wetflag-results" class="hidden"></div>';
 
         const neoResultsHtml = () => state.patientWeight
@@ -1857,7 +1887,8 @@
                                 ${subText ? `<p class="text-base text-slate-600 mt-1">${subText}</p>` : ''}
                                 <div id="considerations">${lastConsiderations}</div>
                                 ${mode !== 'NEO' ? `
-                                <div id="cpr-causes-box" class="${activeCircs().length ? 'lg:hidden ' : ''}mt-3 text-left bg-indigo-50 px-3 py-2 rounded-lg border border-indigo-200 text-base text-indigo-900">
+                                ${causeChipsHtml()}
+                                <div id="cpr-causes-box" class="hidden lg:block ${activeCircs().length ? 'lg:hidden ' : ''}mt-3 text-left bg-indigo-50 px-3 py-2 rounded-lg border border-indigo-200 text-base text-indigo-900">
                                     <span class="font-bold">Check reversible causes:</span>
                                     <span class="block sm:inline"><strong>4 Hs</strong> hypoxia · hypovolaemia · hyper/hypokalaemia &amp; other metabolic · hypo/hyperthermia</span>
                                     <span class="block"><strong>4 Ts</strong> thrombosis (coronary/pulmonary) · tamponade · toxins · tension pneumothorax</span>
@@ -1893,11 +1924,11 @@
                         body = `
                             <h3 class="font-bold text-lg text-slate-700 border-b border-green-200 pb-1">Immediate Post-Resuscitation Care (ABCDE)</h3>
                             <div class="grid lg:grid-cols-2 gap-x-6 gap-y-3">
-                            <div><p class="font-semibold text-slate-700">A - Airway</p><ul class="list-disc list-inside text-sm text-slate-600 ml-2"><li>Maintain patent airway.</li><li>Intubate if unconscious (avoid hyperventilation).</li></ul></div>
-                            <div><p class="font-semibold text-slate-700">B - Breathing</p><ul class="list-disc list-inside text-sm text-slate-600 ml-2"><li>Aim SpO<sub>2</sub> 94-98%.</li><li>Aim normal PaCO<sub>2</sub> (4.7-6.0 kPa).</li><li>Protective lung ventilation strategy.</li></ul></div>
-                            <div><p class="font-semibold text-slate-700">C - Circulation</p><ul class="list-disc list-inside text-sm text-slate-600 ml-2"><li>12-lead ECG: Urgent PCI for STEMI?</li><li>Aim SBP &gt; 100 mmHg or MAP &gt; 60-65 mmHg.</li><li>Fluid bolus / Vasopressors (Noradrenaline).</li></ul></div>
-                            <div><p class="font-semibold text-slate-700">D - Disability</p><ul class="list-disc list-inside text-sm text-slate-600 ml-2"><li>Maintain normoglycaemia (standard glucose protocol).</li><li>Treat Seizures.</li><li>Sedation for shivering/agitation.</li></ul></div>
-                            <div><p class="font-semibold text-slate-700">E - Exposure / Temperature</p><ul class="list-disc list-inside text-sm text-slate-600 ml-2"><li>If comatose: actively prevent fever, temperature &le; 37.5&deg;C.</li><li>Prevent fever for at least 72 h (RCUK algorithm, March 2026; guideline text says 36&ndash;72 h).</li></ul></div>
+                            <details class="rosc-sec" ${wideOpen()}><summary class="font-semibold text-slate-700 cursor-pointer py-2.5 lg:py-0">A - Airway</summary><ul class="list-disc list-inside text-sm text-slate-600 ml-2"><li>Maintain patent airway.</li><li>Intubate if unconscious (avoid hyperventilation).</li></ul></details>
+                            <details class="rosc-sec" ${wideOpen()}><summary class="font-semibold text-slate-700 cursor-pointer py-2.5 lg:py-0">B - Breathing</summary><ul class="list-disc list-inside text-sm text-slate-600 ml-2"><li>Aim SpO<sub>2</sub> 94-98%.</li><li>Aim normal PaCO<sub>2</sub> (4.7-6.0 kPa).</li><li>Protective lung ventilation strategy.</li></ul></details>
+                            <details class="rosc-sec" ${wideOpen()}><summary class="font-semibold text-slate-700 cursor-pointer py-2.5 lg:py-0">C - Circulation</summary><ul class="list-disc list-inside text-sm text-slate-600 ml-2"><li>12-lead ECG: Urgent PCI for STEMI?</li><li>Aim SBP &gt; 100 mmHg or MAP &gt; 60-65 mmHg.</li><li>Fluid bolus / Vasopressors (Noradrenaline).</li></ul></details>
+                            <details class="rosc-sec" ${wideOpen()}><summary class="font-semibold text-slate-700 cursor-pointer py-2.5 lg:py-0">D - Disability</summary><ul class="list-disc list-inside text-sm text-slate-600 ml-2"><li>Maintain normoglycaemia (standard glucose protocol).</li><li>Treat Seizures.</li><li>Sedation for shivering/agitation.</li></ul></details>
+                            <details class="rosc-sec" ${wideOpen()}><summary class="font-semibold text-slate-700 cursor-pointer py-2.5 lg:py-0">E - Exposure / Temperature</summary><ul class="list-disc list-inside text-sm text-slate-600 ml-2"><li>If comatose: actively prevent fever, temperature &le; 37.5&deg;C.</li><li>Prevent fever for at least 72 h (RCUK algorithm, March 2026; guideline text says 36&ndash;72 h).</li></ul></details>
                             </div>
                             <div class="mt-4 pt-4 border-t border-green-200">
                                 <a href="https://www.resus.org.uk/sites/default/files/2026-03/RCUK%20G2025%20ADULT%20PRC%20March%20V3.pdf" target="_blank" rel="noopener" class="inline-flex items-center justify-center w-full px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded-md shadow-sm transition-colors">
@@ -2058,6 +2089,7 @@
             }
             if (rem <= countSecs()) {
                 audio.beep(rem <= 3 ? 1320 : 990, 0.12, null, 0.4);
+                if (rem === 10) buzz(200); // phones on silent still get a cue
                 if (rem === 10 || rem <= (state.mode === 'NEO' ? 3 : 5)) voice.say(String(rem)); // NLS: "4" would cut off the 5-second prompt
             }
         };
@@ -2155,7 +2187,11 @@
             checkNowUntil = 0;
         };
 
+        // Vibration cue where the device supports it (Android phones; ignored elsewhere)
+        const buzz = (pattern) => { try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) { /* ignore */ } };
+
         const cycleFinished = () => {
+            buzz([300, 150, 300]);
             state.isCprInProgress = false;
             state.cycleEndsAt = null;
             state.currentStep = 'ASSESS_RHYTHM';
@@ -2835,6 +2871,7 @@
                 case 'copy-record': copyFullRecord(b); break;
                 case 'print-record': printRecord(); break;
                 case 'undo-end': undoEnd(); break;
+                case 'cause-chip': break;
                 case 'give': {
                     const target = interventionsButtonsGrid.querySelector(`button[data-drug="${b.dataset.drug}"]`);
                     if (target) target.click();
@@ -2847,6 +2884,11 @@
                     renderGuidance();
                     break;
             }
+        });
+
+        guidanceContent.addEventListener('click', (e) => {
+            const chip = e.target.closest('[data-chip-cause]');
+            if (chip) tapCauseChip(chip.dataset.chipCause);
         });
 
         guidanceContent.addEventListener('change', (e) => {
@@ -3012,6 +3054,77 @@
         guidanceTab.addEventListener('click', () => setMainActiveTab(guidanceTab));
         logTab.addEventListener('click', () => setMainActiveTab(logTab));
         specialCircsTab.addEventListener('click', () => setMainActiveTab(specialCircsTab));
+
+        // Reversible causes on phones: one chip each in the guidance. Tap once = likely, again = treated, again = clear.
+        // They write to the same record (and the same log lines) as the tick table used on laptops.
+        const causeChipsHtml = () => `
+            <div id="cause-chips" class="lg:hidden mt-3 text-left bg-indigo-50 px-3 py-2 rounded-lg border border-indigo-200">
+                <p class="font-bold text-indigo-900 text-sm mb-1">Reversible causes <span class="font-normal">– tap: likely, tap again: treated</span></p>
+                <div class="grid grid-cols-2 gap-1.5">${reversibleCauses.map(item => {
+                    const t = state.reversiblesTreated[item.name], l = state.reversiblesLikely[item.name];
+                    const cls = t ? 'bg-green-600 text-white border-green-700' : (l ? 'bg-red-100 text-red-900 border-red-500' : 'bg-white text-slate-700 border-slate-300');
+                    return `<button type="button" data-chip-cause="${esc(item.name)}" class="${cls} border-2 rounded-lg px-2 min-h-[44px] text-sm font-semibold leading-tight text-left">${t ? '✓ ' : (l ? '? ' : '')}${esc(item.name)}${t ? ' <span class="font-normal text-xs">treated</span>' : (l ? ' <span class="font-normal text-xs">likely</span>' : '')}</button>`;
+                }).join('')}</div>
+            </div>`;
+        const tapCauseChip = (name) => {
+            if (!reversibleCauses.some(c => c.name === name)) return;
+            if (state.reversiblesTreated[name]) {
+                delete state.reversiblesTreated[name];
+                if (state.reversiblesLikely[name]) { delete state.reversiblesLikely[name]; addLog(`Likely cause deselected: ${name}`); }
+                addLog(`Cause un-ticked (treated): ${name}`);
+            } else if (state.reversiblesLikely[name]) {
+                state.reversiblesTreated[name] = true;
+                addLog(`Cause treated: ${name}`);
+            } else {
+                state.reversiblesLikely[name] = true;
+                addLog(`Likely cause identified: ${name}`);
+                offerPathwaysFor(name);
+            }
+            const box = $('cause-chips');
+            if (box) box.outerHTML = causeChipsHtml();
+            populateReversible();
+        };
+
+        // Fixed bar on phones during an arrest. Its drug buttons press the matching button in the drugs panel, so the
+        // dose, the log line and the warnings are identical.
+        const settingsRow = $('settings-row'), settingsHome = settingsRow.parentElement;
+        const renderBar = () => {
+            const bar = $('phone-bar');
+            const show = state.isArrestActive && state.outcome === 'ONGOING' && state.currentStep !== 'START' && state.currentStep !== 'PRE_ARREST_INFO';
+            bar.classList.toggle('hidden', !show);
+            document.body.classList.toggle('has-bar', show);
+            document.body.classList.toggle('post-rosc', state.isArrestActive && state.currentStep === 'POST_ROSC');
+            const phone = window.matchMedia('(max-width: 1023px)').matches;
+            if (show && phone) {
+                if (settingsRow.parentElement !== $('controls-panel')) { $('controls-panel').appendChild(settingsRow); settingsRow.classList.add('moved'); }
+            } else if (settingsRow.parentElement !== settingsHome) { settingsHome.appendChild(settingsRow); settingsRow.classList.remove('moved'); }
+            if (!show) return;
+            let cols = 2;
+            ['adrenaline', 'amiodarone'].forEach(drug => {
+                const b = $(`bar-${drug}`);
+                const src = interventionsButtonsGrid.querySelector(`button[data-drug="${drug}"]`);
+                const needsWeight = !src && state.mode === 'PAEDS' && !state.wetflag;
+                b.classList.toggle('hidden', !src && !needsWeight);
+                if (!src && !needsWeight) return;
+                cols++;
+                const n = state.counts[drug] || 0;
+                const label = src ? src.querySelector('span').textContent.trim() : drug[0].toUpperCase() + drug.slice(1);
+                b.innerHTML = `<span>${esc(label)}</span>${needsWeight ? '<span class="text-[11px] font-medium">enter weight</span>' : ''}${n ? `<span class="absolute -top-1.5 -right-1 bg-white text-slate-800 text-xs font-bold px-1.5 rounded-full shadow border border-slate-300">${n}</span>` : ''}`;
+                b.classList.toggle('opacity-50', !!src && src.className.includes('opacity-50'));
+            });
+            $('bar-rosc').textContent = state.mode === 'NEO' ? 'Stable (HR > 100)' : 'ROSC';
+            $('phone-bar-grid').className = `grid gap-2 ${cols === 4 ? 'grid-cols-4' : (cols === 3 ? 'grid-cols-3' : 'grid-cols-2')}`;
+        };
+        $('phone-bar').addEventListener('click', (e) => {
+            const b = e.target.closest('button[data-bar]');
+            if (!b) return;
+            const kind = b.dataset.bar;
+            if (kind === 'rosc') { handleRosc(); return; }
+            const src = (kind === 'adrenaline' || kind === 'amiodarone') ? interventionsButtonsGrid.querySelector(`button[data-drug="${kind}"]`) : null;
+            if (src) { src.click(); return; }
+            $('left-panel-combined').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+        window.addEventListener('resize', () => renderBar());
 
         // Reversible causes
         const populateReversible = () => {

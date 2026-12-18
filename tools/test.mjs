@@ -275,7 +275,7 @@ for (const file of FILES) {
     await dialogChoose(q, 'Cancel');
     check(await q.isHidden('#app-dialog'), 'the outcome question still answers to a later tap');
     // Keyboard activation is never treated as a double tap
-    await q.focus('#rosc-btn'); await q.keyboard.press('Enter');
+    await q.focus('#bar-rosc'); await q.keyboard.press('Enter');
     check(await S(q, () => state.outcome) === 'ROSC', 'keyboard Enter on a button still works');
 
     // WETFLAG: a typed weight is not replaced by the age estimate
@@ -911,7 +911,7 @@ for (const file of FILES) {
 
   // --- 4 am review quick wins: one ROSC button, plainer words, Undo away from End Arrest, dimmed drugs
   {
-    const q = await fresh({ width: 412, height: 915 });
+    const q = await fresh();
     check((await text(q, '#start-arrest-btn')).trim() === 'Start arrest' && (await text(q, '#pre-arrested-btn')).includes('Already in arrest'), 'start screen uses the plainer button words');
     await q.click('#start-arrest-btn');
     check(await q.isHidden('#rosc-btn') && await q.isVisible('#assess-rosc-btn'), 'rhythm check shows one ROSC button, in the guidance');
@@ -959,6 +959,56 @@ for (const file of FILES) {
     await c.click('#start-arrest-btn'); await c.click('#rhythm-vf-btn'); await c.click('#deliver-shock-btn');
     await c.clock.runFor(121000); await c.click('#rhythm-vf-btn'); await c.click('#deliver-shock-btn');
     check((await text(c, '#guidance-content')).includes('After the next shock (3rd): adrenaline 200 mcg') && (await text(c, '#guidance-content')).includes('amiodarone 100 mg'), 'child: coming next uses the calculated doses', await text(c, '#guidance-content'));
+  }
+
+  // --- Phone arrest layout: fixed bar, one ROSC button, one countdown, cause chips, Re-arrest on top after ROSC
+  {
+    const H = 915;
+    let q = await fresh({ width: 412, height: H });
+    check(await q.isHidden('#phone-bar') && await q.isVisible('#reset-app-btn'), 'phone start screen: no bar, title row showing');
+    await q.click('#start-arrest-btn');
+    check(await q.isVisible('#bar-rosc') && await q.isHidden('#assess-rosc-btn') && await q.isHidden('#rosc-btn') && await q.isHidden('#reset-app-btn'), 'phone rhythm check: one ROSC button (in the bar) and the title row folded away');
+    await q.click('#rhythm-pea-btn');
+    const lay = await S(q, () => { const r = id => document.getElementById(id).getBoundingClientRect(); return { bar: Math.round(r('phone-bar').bottom), big: !!document.getElementById('cpr-cycle-timer-large').offsetParent, small: document.getElementById('cpr-cycle-timer-small').offsetParent !== null, settingsIn: document.getElementById('controls-panel').contains(document.getElementById('settings-row')), table: !!document.getElementById('reversible-causes-container').offsetParent, actions: Math.round(r('considerations').top) }; });
+    check(lay.bar === H && !lay.big && lay.small && lay.settingsIn && !lay.table, 'phone CPR: bar fixed at the bottom, one countdown, settings moved below the controls, cause table replaced', JSON.stringify(lay));
+    check(lay.actions < 400, 'phone CPR: clinical actions start in the top half of the screen', String(lay.actions));
+    check(await S(q, () => document.getElementById('bar-amiodarone').className.includes('opacity-50')), 'bar: amiodarone dimmed in a non-shockable rhythm');
+    await q.waitForTimeout(600); await q.click('#bar-adrenaline');
+    check(await S(q, () => state.counts.adrenaline) === 1 && (await log(q)).includes('Adrenaline 1 mg given') && (await text(q, '#bar-adrenaline')).includes('1'), 'bar: Adrenaline logs the same dose as the drug button and shows the count');
+    await q.click('[data-chip-cause="Hypoxia"]');
+    if (await q.isVisible('#app-dialog')) { await q.waitForTimeout(600); await dialogChoose(q, 'No pathway'); } // a likely cause offers its pathway, as the tick table does
+    check(await S(q, () => !!state.reversiblesLikely.Hypoxia && !state.reversiblesTreated.Hypoxia) && (await log(q)).includes('Likely cause identified: Hypoxia'), 'cause chip: first tap records likely');
+    await q.waitForTimeout(600); await q.click('[data-chip-cause="Hypoxia"]');
+    check(await S(q, () => !!state.reversiblesTreated.Hypoxia) && (await log(q)).includes('Cause treated: Hypoxia') && (await text(q, '[data-chip-cause="Hypoxia"]')).includes('treated'), 'cause chip: second tap records treated');
+    await q.waitForTimeout(600); await q.click('#bar-more'); await q.waitForTimeout(700);
+    check(await S(q, () => { const r = document.querySelector('button[data-intervention="airway_ett"]').getBoundingClientRect(); return r.top > 0 && r.bottom < innerHeight - 84; }), 'bar: More brings the airway and drug buttons into view');
+    await q.click('#bar-rosc');
+    const post = await S(q, () => ({ outcome: state.outcome, bar: !!document.getElementById('phone-bar').offsetParent, re: Math.round(document.getElementById('rearrest-btn').getBoundingClientRect().top + scrollY), header: !!document.getElementById('reset-app-btn').offsetParent, open: document.querySelectorAll('details.rosc-sec[open]').length, secs: document.querySelectorAll('details.rosc-sec').length }));
+    check(post.outcome === 'ROSC' && !post.bar && post.header, 'after ROSC the bar goes and the title row returns', JSON.stringify(post));
+    check(post.re < 400, 'after ROSC on a phone, Re-arrest is on the first screen under the timer', String(post.re));
+    check(post.secs === 5 && post.open === 0, 'after ROSC on a phone, the five care sections are closed headings');
+    await q.click('details.rosc-sec summary');
+    check(await S(q, () => document.querySelectorAll('details.rosc-sec[open]').length) === 1, 'a post-ROSC heading opens on a tap');
+    check(q.errs.length === 0, 'no page errors (phone layout)', q.errs.join(' | '));
+
+    q = await fresh({ width: 412, height: H });
+    await q.click('button[data-mode="PAEDS"]'); await q.fill('#input-age', '5'); await q.click('button[data-action="calc-age"]');
+    const sb = await q.locator('#start-arrest-btn').boundingBox();
+    check(sb && sb.y + sb.height <= H && (await text(q, '#wetflag-results')).includes('18 kg – doses ready'), 'child start screen on a phone: Start stays on screen after Calculate', JSON.stringify(sb));
+    await q.click('#start-arrest-btn');
+    q = await fresh({ width: 412, height: H });
+    await q.click('button[data-mode="PAEDS"]'); await q.click('#start-arrest-btn'); await q.click('#rhythm-asys-btn');
+    check((await text(q, '#bar-adrenaline')).includes('enter weight'), 'child with no weight: the bar asks for the weight, no dose shown');
+    q = await fresh({ width: 412, height: H });
+    await q.click('button[data-mode="NEO"]'); await q.click('#start-arrest-btn');
+    check(await q.isHidden('#bar-amiodarone') && (await text(q, '#bar-rosc')).includes('Stable') && await q.isVisible('#bar-adrenaline'), 'newborn bar: adrenaline and Stable, no amiodarone');
+    check(q.errs.length === 0, 'no page errors (newborn bar)', q.errs.join(' | '));
+
+    q = await fresh();
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
+    check(await q.isHidden('#phone-bar') && await q.isVisible('#rosc-btn') && await q.isVisible('#cpr-cycle-timer-large') && await S(q, () => document.getElementById('settings-row').parentElement.id !== 'controls-panel'), 'laptop layout is unchanged: no bar, controls ROSC, large countdown');
+    await q.waitForTimeout(600); await q.click('#rosc-btn');
+    check(await S(q, () => document.querySelectorAll('details.rosc-sec[open]').length) === 5, 'laptop: post-ROSC care sections are open');
   }
 
   // --- Mobile: rhythm buttons visible without scrolling
