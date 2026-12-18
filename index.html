@@ -38,7 +38,7 @@
            where the timer is pinned to the top */
         #check-banner { position: fixed; left: 50%; transform: translateX(-50%); top: 6px; z-index: 95; pointer-events: none;
             width: min(92vw, 720px); }
-        @media (max-width: 1023px) { #check-banner { top: auto; bottom: 12px; } }
+        @media (max-width: 1023px) { #check-banner { top: 190px; } }
         /* The small "-" (entered in error) on a drug button keeps its size but takes touches over a 44 px square */
         .decrement-btn::after { content: ''; position: absolute; inset: -10px; }
         .timer-warn { color: #d97706 !important; }
@@ -207,6 +207,9 @@
             <div id="timer-container" class="bg-white p-4 rounded-xl shadow-lg sticky top-0 z-50 border-b-4 border-slate-300 transition-colors">
                 <div class="flex justify-between items-center mb-1">
                     <h3 id="timer-title" class="font-bold text-lg text-slate-600">Timers</h3>
+                    <button id="undo-btn" type="button" class="hidden ml-auto mr-2 order-last lg:order-none bg-white hover:bg-slate-100 text-slate-700 font-semibold px-3 rounded-lg border-2 border-slate-400 flex items-center text-xs min-h-[44px] lg:min-h-0 lg:py-0.5 max-w-[60%]" title="Marks the last rhythm choice or shock as entered in error and goes back one step">
+                       <i data-lucide="undo-2" class="mr-1 w-4 h-4 shrink-0"></i> <span id="undo-label" class="truncate">Undo</span>
+                    </button>
                     <div id="protocol-badge" class="px-2 py-0.5 rounded text-xs font-bold uppercase bg-slate-200 text-slate-600">Adult ALS</div>
                 </div>
                 <div class="flex justify-between items-end gap-2">
@@ -233,7 +236,7 @@
                  <h3 class="font-bold text-lg mb-3 text-center text-slate-600 lg:hidden">Controls</h3>
                  <div class="space-y-3">
                     <button id="manual-check-btn" class="w-full bg-yellow-500 hover:bg-yellow-600 text-white font-bold py-3 px-2 rounded-lg shadow-md flex items-center justify-center transition-transform transform hover:scale-105 hidden">
-                        <i data-lucide="activity" class="mr-2"></i> <span id="manual-check-label">Manual Rhythm Check</span>
+                        <i data-lucide="activity" class="mr-2"></i> <span id="manual-check-label">Check rhythm now</span>
                     </button>
                     <button id="rosc-btn" class="w-full bg-green-500 hover:bg-green-600 text-white font-bold py-3 px-2 rounded-lg shadow-md flex items-center justify-center transition-transform transform hover:scale-105 hidden">
                         <i data-lucide="heart-pulse" class="mr-2"></i> <span id="rosc-label">ROSC Achieved</span>
@@ -241,14 +244,9 @@
                     <button id="rearrest-btn" class="w-full bg-orange-500 hover:bg-orange-600 text-white font-bold py-3 px-2 rounded-lg shadow-md flex items-center justify-center transition-transform transform hover:scale-105 hidden">
                         <i data-lucide="alert-circle" class="mr-2"></i> Re-arrest
                     </button>
-                    <div class="flex gap-2">
-                    <button id="end-arrest-btn" class="flex-1 min-w-0 font-bold py-3 px-2 rounded-lg shadow-md flex items-center justify-center transition-colors bg-slate-400 text-slate-700 cursor-not-allowed" disabled>
+                    <button id="end-arrest-btn" class="w-full font-bold py-3 px-2 rounded-lg shadow-md flex items-center justify-center transition-colors bg-slate-400 text-slate-700 cursor-not-allowed" disabled>
                        <i data-lucide="square" class="mr-2"></i> End Arrest
                     </button>
-                    <button id="undo-btn" type="button" class="hidden flex-1 min-w-0 bg-white hover:bg-slate-100 text-slate-700 font-semibold py-2 px-2 rounded-lg border-2 border-slate-400 flex items-center justify-center text-sm leading-tight min-h-[44px]" title="Marks the last rhythm choice or shock as entered in error and goes back one step">
-                       <i data-lucide="undo-2" class="mr-2 w-4 h-4"></i> <span id="undo-label" class="truncate">Undo</span>
-                    </button>
-                    </div>
                  </div>
             </div>
 
@@ -276,7 +274,7 @@
                         <i data-lucide="volume-2" class="w-4 h-4 mr-1"></i> Countdown sound: On
                     </button>
                     <button id="metronome-btn" class="bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold py-2 px-3 rounded-lg border border-slate-300 flex items-center min-h-[44px] lg:min-h-0">
-                        <i data-lucide="volume-x" class="w-4 h-4 mr-1"></i> Metro
+                        <i data-lucide="volume-x" class="w-4 h-4 mr-1"></i> Metro<span class="hidden sm:inline">nome</span>
                     </button>
                     <button id="view-summary-btn" onclick="openSummaryModal()" class="hidden bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold py-2 px-3 rounded-lg border border-slate-300 min-h-[44px] lg:min-h-0">
                         Summary
@@ -1528,8 +1526,10 @@
                 </div>
             `;
 
+            // Not indicated right now (anti-arrhythmic outside a shockable rhythm; arrest drugs after ROSC): dimmed, still usable
+            const dim = drug => ((drug === 'amiodarone' && state.currentRhythm !== 'SHOCKABLE') || (state.outcome === 'ROSC' && (drug === 'amiodarone' || drug === 'adrenaline'))) ? 'opacity-50 ' : '';
             const drugBtn = (drug, name, colour, main, sub, span2 = false) => `
-                <button data-drug="${drug}" data-drug-name="${esc(name)}" class="relative ${span2 ? 'col-span-2 ' : ''}w-full ${colour} text-white font-bold py-2.5 px-7 rounded-lg shadow-sm text-base leading-tight flex flex-col items-center transition-all transform active:scale-95">
+                <button data-drug="${drug}" data-drug-name="${esc(name)}" class="relative ${dim(drug)}${span2 ? 'col-span-2 ' : ''}w-full ${colour} text-white font-bold py-2.5 px-7 rounded-lg shadow-sm text-base leading-tight flex flex-col items-center transition-all transform active:scale-95">
                     <span>${main}</span>
                     ${sub ? `<span class="text-xs font-medium opacity-95">${sub}</span>` : ''}
                     ${badge(state.counts[drug])}
@@ -1650,11 +1650,11 @@
                             </button>` : ''}
                             <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 lg:gap-4">
                                 <button id="start-arrest-btn" data-action="start" class="w-full bg-slate-800 hover:bg-slate-900 text-white font-bold py-3 px-4 rounded-lg text-lg lg:text-xl shadow-lg flex items-center justify-center">
-                                    <i data-lucide="play" class="mr-2"></i> ${mode === 'NEO' ? 'Start Resuscitation (Time 00:00)' : 'Start New Arrest (Time 00:00)'}
+                                    <i data-lucide="play" class="mr-2"></i> ${mode === 'NEO' ? 'Start resuscitation' : 'Start arrest'}
                                 </button>
                                 ${mode !== 'NEO' ? `
                                 <button id="pre-arrested-btn" data-action="pre-arrived" class="w-full bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold py-3 px-4 rounded-lg text-lg lg:text-xl shadow-lg flex items-center justify-center">
-                                    <i data-lucide="ambulance" class="mr-2"></i> Patient Arrived in Arrest
+                                    <i data-lucide="ambulance" class="mr-2"></i> Already in arrest (handover)
                                 </button>` : ''}
                             </div>
                             <p class="start-disclaimer mt-2 text-xs leading-tight text-slate-500 text-center">Supports, not replaces, clinical judgement. Follows Resuscitation Council UK 2025 guidelines. Aid for trained staff; not a medical device; follow local protocols.</p>
@@ -1784,10 +1784,10 @@
                             ${energyHtml}
                             ${hypoWarn ? '<p class="mb-4 p-3 bg-sky-50 border-4 border-sky-400 rounded-xl text-sky-900 text-xl font-bold">Hypothermia &lt; 30 °C: 3 shocks already given – delay further shocks until &gt; 30 °C</p>' : ''}
                             <button id="deliver-shock-btn" data-action="shock" class="w-full bg-red-600 hover:bg-red-700 text-white font-black py-8 px-4 rounded-xl text-2xl shadow-xl flex items-center justify-center animate-pulse">
-                                <i data-lucide="zap" class="w-8 h-8 mr-2"></i> Deliver Shock ${state.counts.shocks + 1}
+                                <i data-lucide="zap" class="w-8 h-8 mr-2"></i> Shock ${state.counts.shocks + 1} given – restart CPR
                             </button>
                             ${stackEligible() ? `<p id="stack-note" class="mt-3 p-2 bg-amber-50 border-2 border-amber-400 rounded-lg text-amber-900 text-base font-semibold">${esc(stackedCirc().name)}: up to 3 consecutive shocks for initial VF/pVT. After this shock the app asks whether to shock again before CPR.</p>` : ''}
-                            <p id="pad-note" class="text-base text-slate-600 mt-4 max-w-lg mx-auto">${esc(padText())}</p>
+                            ${state.counts.shocks === 0 ? `<p id="pad-note" class="text-base text-slate-600 mt-4 max-w-lg mx-auto">${esc(padText())}</p>` : ''}
                             <button data-action="shock-back" class="mt-4 text-sm text-slate-500 hover:text-slate-700 underline">Not shocked – back to rhythm check</button>
                         </div>`;
                     break;
@@ -1940,13 +1940,19 @@
             if (!logContent.classList.contains('hidden')) contentArea.scrollTop = contentArea.scrollHeight;
         };
 
+        // One ROSC button at a time: at the rhythm check the guidance has its own, right under the rhythm buttons
+        const syncRoscBtn = () => {
+            const inArrest = state.isArrestActive && state.outcome === 'ONGOING';
+            const g = $('assess-rosc-btn');
+            roscBtn.classList.toggle('hidden', !inArrest || !!(g && g.offsetParent !== null));
+        };
+
         const updateUI = () => {
             const isPostRosc = state.currentStep === 'POST_ROSC';
             const inArrest = state.isArrestActive && state.outcome === 'ONGOING';
 
             $('rosc-label').textContent = state.mode === 'NEO' ? 'Stable (HR > 100)' : 'ROSC Achieved';
-            $('manual-check-label').textContent = state.mode === 'NEO' ? 'Reassess HR Now' : 'Manual Rhythm Check';
-            roscBtn.classList.toggle('hidden', !inArrest);
+            $('manual-check-label').textContent = state.mode === 'NEO' ? 'Reassess HR Now' : 'Check rhythm now';
             rearrestBtn.classList.toggle('hidden', !(isPostRosc && state.isArrestActive));
             manualCheckBtn.classList.toggle('hidden', !state.isCprInProgress);
             updateUndoBtn();
@@ -1971,6 +1977,7 @@
             renderGuidance();
             renderInterventionButtons();
             renderLog();
+            syncRoscBtn();
             tick();
             save();
         };
@@ -2976,6 +2983,7 @@
             copyLogBtn.classList.toggle('hidden', activeTab !== logTab);
             printLogBtn.classList.toggle('hidden', activeTab !== logTab);
             if (activeTab === logTab) contentArea.scrollTop = contentArea.scrollHeight;
+            syncRoscBtn();
         };
         guidanceTab.addEventListener('click', () => setMainActiveTab(guidanceTab));
         logTab.addEventListener('click', () => setMainActiveTab(logTab));
@@ -3258,8 +3266,8 @@
         // Metronome
         const setMetronomeButton = () => {
             metronomeBtn.innerHTML = metronome.on
-                ? '<i data-lucide="volume-2" class="w-4 h-4 mr-1"></i> On'
-                : '<i data-lucide="volume-x" class="w-4 h-4 mr-1"></i> Metro';
+                ? '<i data-lucide="volume-2" class="w-4 h-4 mr-1"></i> Metro<span class="hidden sm:inline">nome</span>: On'
+                : '<i data-lucide="volume-x" class="w-4 h-4 mr-1"></i> Metro<span class="hidden sm:inline">nome</span>';
             metronomeBtn.classList.toggle('bg-slate-300', metronome.on);
             metronomeBtn.classList.toggle('text-slate-900', metronome.on);
             refreshIcons();

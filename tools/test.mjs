@@ -254,7 +254,7 @@ for (const file of FILES) {
   {
     // Double tap on ROSC at a rhythm check must not also log a re-arrest
     let q = await fresh();
-    await q.click('#start-arrest-btn');
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn'); await q.waitForTimeout(600);
     let box = await q.locator('#rosc-btn').boundingBox();
     await q.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await q.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
@@ -907,6 +907,30 @@ for (const file of FILES) {
     check(small.length === 0, 'phone: header buttons, cycle reset, Undo and reversible-cause boxes are at least 44 px tall', small.join(' '));
     const order = await S(q, () => document.getElementById('left-panel-combined').getBoundingClientRect().top < document.getElementById('patient-info-display').getBoundingClientRect().top || !document.getElementById('patient-info-display').offsetParent);
     check(order, 'phone: drug buttons come before the quick-reference panel');
+  }
+
+  // --- 4 am review quick wins: one ROSC button, plainer words, Undo away from End Arrest, dimmed drugs
+  {
+    const q = await fresh({ width: 412, height: 915 });
+    check((await text(q, '#start-arrest-btn')).trim() === 'Start arrest' && (await text(q, '#pre-arrested-btn')).includes('Already in arrest'), 'start screen uses the plainer button words');
+    await q.click('#start-arrest-btn');
+    check(await q.isHidden('#rosc-btn') && await q.isVisible('#assess-rosc-btn'), 'rhythm check shows one ROSC button, in the guidance');
+    await q.click('#log-tab');
+    check(await q.isVisible('#rosc-btn'), 'ROSC stays reachable when the guidance tab is not showing');
+    await q.click('#guidance-tab'); await q.click('#rhythm-vf-btn');
+    check((await text(q, '#deliver-shock-btn')).includes('Shock 1 given') && await q.locator('#pad-note').count() === 1, 'shock button says what the tap records; pad placement shown before the first shock');
+    await q.click('#deliver-shock-btn');
+    check(await q.isVisible('#rosc-btn') && (await text(q, '#manual-check-btn')).includes('Check rhythm now'), 'during CPR the controls show ROSC and "Check rhythm now"');
+    const gap = await S(q, () => { const u = document.getElementById('undo-btn').getBoundingClientRect(), e = document.getElementById('end-arrest-btn').getBoundingClientRect(); return [document.getElementById('timer-container').contains(document.getElementById('undo-btn')), Math.round(Math.abs(e.top - u.bottom))]; });
+    check(gap[0] && gap[1] > 100, 'Undo sits in the timer card, well away from End Arrest', gap.join());
+    check(await S(q, () => document.querySelector('button[data-drug="amiodarone"]').className.includes('opacity-50')) === false, 'amiodarone is not dimmed in a shockable rhythm');
+    await q.clock.runFor(121000); await q.click('#rhythm-vf-btn');
+    check(await q.locator('#pad-note').count() === 0, 'pad placement text is not repeated after the first shock');
+    await q.click('button[data-action="shock-back"]'); await q.waitForTimeout(600); await q.click('#rhythm-asys-btn');
+    check(await S(q, () => [...document.querySelectorAll('#interventions-buttons-grid button[data-drug]')].map(b => b.dataset.drug + (b.className.includes('opacity-50') ? ':dim' : '')).join()) === 'adrenaline,amiodarone:dim,fluids', 'amiodarone is dimmed in a non-shockable rhythm, adrenaline is not', await S(q, () => [...document.querySelectorAll('#interventions-buttons-grid button[data-drug]')].map(b => b.dataset.drug + (b.className.includes('opacity-50') ? ':dim' : '')).join()));
+    await q.waitForTimeout(600); await q.click('#rosc-btn');
+    check(await S(q, () => [...document.querySelectorAll('#interventions-buttons-grid button[data-drug]')].filter(b => b.className.includes('opacity-50')).map(b => b.dataset.drug).join()) === 'adrenaline,amiodarone', 'after ROSC the arrest drugs are dimmed but still there');
+    check(q.errs.length === 0, 'no page errors (quick wins)', q.errs.join(' | '));
   }
 
   // --- Mobile: rhythm buttons visible without scrolling
