@@ -197,6 +197,9 @@
                 <button id="copy-record-btn" onclick="copyFullRecord(this)" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 min-h-[44px] rounded-lg flex items-center">
                     <i data-lucide="copy" class="w-4 h-4 mr-2"></i> Copy Full Record
                 </button>
+                <button id="share-record-btn" type="button" onclick="shareRecord()" class="hidden bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold py-2 px-4 min-h-[44px] rounded-lg flex items-center">
+                    <i data-lucide="share-2" class="w-4 h-4 mr-2"></i> Share
+                </button>
                 <button onclick="printRecord()" class="bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold py-2 px-4 min-h-[44px] rounded-lg flex items-center">
                     <i data-lucide="printer" class="w-4 h-4 mr-2"></i> Print
                 </button>
@@ -2036,6 +2039,21 @@
             $('log-tools').classList.toggle('hidden', !state.startTime);
         };
 
+        // Logged late: a drug, airway, access or note entry can have its time moved back a minute at a time. The
+        // original time is kept in a correction line, and the adrenaline interval then counts from the corrected time.
+        const BACK_TIME_TYPES = ['drug', 'airway', 'note'];
+        const canBackTime = e => !e.voided && !!state.startTime && !state.endTime && e.t - 60000 >= state.startTime
+            && (BACK_TIME_TYPES.includes(e.type) || (e.type === 'intervention' && e.key === 'access'));
+        const backTime = (seq) => {
+            const e = state.log.find(x => String(x.seq) === String(seq));
+            if (!e || !canBackTime(e)) return;
+            const from = e.t;
+            if (e.loggedAt == null) e.loggedAt = from;
+            e.t = from - 60000;
+            addLog(`Time corrected: "${e.message}" moved from ${formatClock(from)} to ${formatClock(e.t)} (logged late)`, { type: 'correction' });
+            tick();
+        };
+
         // Laptops: time order, scrolled to the newest line. Phones: the page itself scrolls, so the newest line is first.
         const logNewestFirst = () => window.matchMedia('(max-width: 1023px)').matches;
         const renderLog = () => {
@@ -2049,7 +2067,7 @@
             list.innerHTML = entries.map(e => `
                 <div class="py-2 px-1 border-b border-slate-100 flex justify-between items-start gap-3 text-sm">
                     <span class="font-semibold min-w-0 break-words ${e.voided ? 'line-through text-slate-400' : 'text-slate-700'}">${esc(e.message)}${e.voided ? ' <span class="no-underline text-xs text-red-600">(entered in error)</span>' : ''}</span>
-                    <span class="flex items-center gap-2 shrink-0">${e.type === 'note' && !e.voided ? `<button type="button" data-void-note="${e.seq}" class="text-xs text-slate-500 underline px-2 min-h-[44px] lg:min-h-0" title="Marks this note as entered in error">error</button>` : ''}<span class="text-slate-500 text-xs whitespace-nowrap font-mono">${tPlus(e.t)} · ${formatClock(e.t)}</span></span>
+                    <span class="flex items-center gap-2 shrink-0">${canBackTime(e) ? `<button type="button" data-earlier="${e.seq}" class="text-xs text-slate-500 underline px-2 min-h-[44px] lg:min-h-0 whitespace-nowrap" title="Logged late? Moves this entry's time back by one minute">1 min earlier</button>` : ''}${e.type === 'note' && !e.voided ? `<button type="button" data-void-note="${e.seq}" class="text-xs text-slate-500 underline px-2 min-h-[44px] lg:min-h-0" title="Marks this note as entered in error">error</button>` : ''}<span class="text-slate-500 text-xs whitespace-nowrap font-mono">${tPlus(e.t)} · ${formatClock(e.t)}${e.loggedAt != null ? '*' : ''}</span></span>
                 </div>`).join('');
             if (!logContent.classList.contains('hidden') && !logNewestFirst()) contentArea.scrollTop = contentArea.scrollHeight;
         };
@@ -2657,7 +2675,7 @@
             state.roscTimes.forEach((t, i) => items.push({ label: state.mode === 'NEO' ? `Stable${i ? ` (${i + 1})` : ''}` : `ROSC${i ? ` (${i + 1})` : ''}`, t }));
             state.rearrestTimes.forEach((t, i) => items.push({ label: `Re-arrest${state.rearrestTimes.length > 1 ? ` (${i + 1})` : ''}`, t }));
             // First shock and first adrenaline given in this record (doses before arrival have no time and are not shown)
-            const first = (label, test) => { const e = state.log.find(x => !x.voided && test(x)); if (e) items.push({ label, t: e.t }); };
+            const first = (label, test) => { const t = Math.min(...state.log.filter(x => !x.voided && test(x)).map(x => x.t)); if (isFinite(t)) items.push({ label, t }); };
             first('First shock', x => x.type === 'shock');
             first('First adrenaline', x => x.type === 'drug' && x.key === 'adrenaline');
             if (state.endTime) items.push({ label: { STOPPED: 'Resuscitation stopped', HANDOVER: 'Handed over (CPR ongoing)', ROSC: 'Handed over (ROSC)', DIED: 'Died' }[state.outcome] || 'Ended', t: state.endTime });
@@ -2668,7 +2686,7 @@
             const now = Date.now();
             const cell = (label, value) => `<div class="bg-slate-50 p-2 rounded border border-slate-200"><p class="text-xs text-slate-500">${label}</p><p class="font-bold text-slate-800">${esc(value)}</p></div>`;
             const section = (title, inner) => `<div class="border-t border-slate-200 pt-3"><h3 class="font-bold text-slate-700 mb-2">${title}</h3>${inner}</div>`;
-            const row = e => `<tr class="${e.voided ? 'line-through text-slate-400' : ''}"><td class="pr-3 font-mono whitespace-nowrap align-top">${formatClock(e.t)}</td><td class="pr-3 font-mono whitespace-nowrap align-top text-slate-500">${tPlus(e.t)}</td><td>${esc(e.message ?? e.label)}${e.voided ? ' <span class="text-red-500 text-xs">(entered in error)</span>' : ''}</td></tr>`;
+            const row = e => `<tr class="${e.voided ? 'line-through text-slate-400' : ''}"><td class="pr-3 font-mono whitespace-nowrap align-top">${formatClock(e.t)}</td><td class="pr-3 font-mono whitespace-nowrap align-top text-slate-500">${tPlus(e.t)}</td><td>${esc(e.message ?? e.label)}${e.loggedAt != null ? ` <span class="text-xs text-slate-500">(time corrected; logged ${formatClock(e.loggedAt)})</span>` : ''}${e.voided ? ' <span class="text-red-500 text-xs">(entered in error)</span>' : ''}</td></tr>`;
 
             const totals = [['Adrenaline', 'adrenaline'], ['Amiodarone', 'amiodarone'], ['Lidocaine', 'lidocaine'], ['Fluid', 'fluids'], ['Glucose', 'glucose'], ['IV/IO access', 'access'], ['SGA', 'sga'], ['ETT', 'ett']]
                 .filter(([, k]) => state.counts[k] > 0).map(([l, k]) => `${l} ×${state.counts[k]}`).join(' · ');
@@ -2723,6 +2741,7 @@
 
         window.openSummaryModal = () => {
             renderSummary();
+            $('share-record-btn').classList.toggle('hidden', !canShare());
             summaryModal.classList.remove('hidden');
             refreshIcons();
         };
@@ -2730,7 +2749,7 @@
 
         const buildRecordText = () => {
             const L = [];
-            const line = (e) => `${formatClock(e.t)}  ${tPlus(e.t).padEnd(9)}  ${e.voided ? '[ENTERED IN ERROR] ' : ''}${e.message ?? e.label}`;
+            const line = (e) => `${formatClock(e.t)}  ${tPlus(e.t).padEnd(9)}  ${e.voided ? '[ENTERED IN ERROR] ' : ''}${e.message ?? e.label}${e.loggedAt != null ? ` (time corrected; logged ${formatClock(e.loggedAt)})` : ''}`;
             L.push('RESUSCITATION RECORD');
             L.push(`Date: ${formatDate(state.startTime)}`);
             L.push(`Protocol: ${MODE_LABEL[state.mode]}`);
@@ -2779,6 +2798,21 @@
         window.copyFullRecord = (btn) => {
             if (!state.startTime) { showToast('Nothing recorded yet'); return; }
             copyText(buildRecordText(), btn);
+        };
+
+        // Share the record as plain text through the phone's own share sheet (email, notes, messages...).
+        // The Android app has no navigator.share, so it passes the text to the app instead.
+        const canShare = () => !!(window.ResusAndroid && typeof window.ResusAndroid.share === 'function') || typeof navigator.share === 'function';
+        window.shareRecord = async () => {
+            if (!state.startTime) { showToast('Nothing recorded yet'); return; }
+            const text = buildRecordText();
+            try {
+                if (window.ResusAndroid && typeof window.ResusAndroid.share === 'function') window.ResusAndroid.share(text);
+                else await navigator.share({ title: 'Resuscitation record', text });
+            } catch (e) {
+                if (e && e.name === 'AbortError') return; // the share sheet was closed
+                copyText(text, null);
+            }
         };
 
         window.printRecord = () => {
@@ -3120,6 +3154,8 @@
         });
         // A note logged by mistake is struck through and marked, never deleted
         logContent.addEventListener('click', (e) => {
+            const earlier = e.target.closest('[data-earlier]');
+            if (earlier) { backTime(earlier.dataset.earlier); return; }
             const b = e.target.closest('[data-void-note]');
             if (!b) return;
             const entry = state.log.find(x => String(x.seq) === b.dataset.voidNote && x.type === 'note' && !x.voided);

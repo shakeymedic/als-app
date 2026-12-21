@@ -1062,6 +1062,40 @@ for (const file of FILES) {
     check(lidoBadge !== 'rgb(255, 255, 255)', 'the lidocaine undo mark is visible (it was white on white)', lidoBadge);
   }
 
+  // --- Share button and back-timing of a late entry
+  {
+    let q = await fresh();
+    await q.evaluate(() => { window.__shared = null; navigator.share = async d => { window.__shared = d; }; });
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
+    await q.clock.runFor(200000);
+    await q.click('#rhythm-pea-btn');
+    await q.click('button[data-drug="adrenaline"]');
+    const t0 = await S(q, () => state.log.find(e => e.key === 'adrenaline').t);
+    await q.click('#log-tab');
+    await q.click('#log-list [data-earlier] >> nth=0');
+    await q.waitForTimeout(600);
+    await q.click('#log-list [data-earlier] >> nth=0');
+    const adr = await S(q, () => { const e = state.log.find(x => x.key === 'adrenaline'); return { t: e.t, loggedAt: e.loggedAt, fixes: state.log.filter(x => x.type === 'correction' && x.message.startsWith('Time corrected')).length }; });
+    check(adr.t === t0 - 120000 && adr.loggedAt === t0 && adr.fixes === 2, 'a late entry can be moved back a minute at a time; the logged time is kept and each move is recorded', JSON.stringify(adr));
+    check((await text(q, '#timer-subline')).includes('last 02:0'), 'the adrenaline clock counts from the corrected time', await text(q, '#timer-subline'));
+    check(await q.locator('#log-list [data-earlier]').count() === 1, 'only drug, airway, access and note lines can be back-timed');
+    const rec = await S(q, () => buildRecordText());
+    check(rec.includes('(time corrected; logged '), 'the record marks a corrected time');
+    await q.click('#view-summary-btn');
+    check(await q.isVisible('#share-record-btn'), 'Share shows where the device can share');
+    await q.click('#share-record-btn');
+    check(await S(q, () => !!window.__shared && window.__shared.text.startsWith('RESUSCITATION RECORD')), 'Share passes the full record text');
+    q = await fresh();
+    await q.evaluate(() => { try { delete Navigator.prototype.share; } catch (e) {} navigator.share = undefined; });
+    await q.click('#start-arrest-btn'); await q.click('#view-summary-btn');
+    check(await q.isHidden('#share-record-btn'), 'no Share button where the device cannot share');
+    await q.evaluate(() => { window.__sent = null; window.ResusAndroid = { share: t => { window.__sent = t; } }; });
+    await q.click('#summary-modal button:has-text("Close")'); await q.click('#view-summary-btn');
+    await q.click('#share-record-btn');
+    check(await S(q, () => typeof window.__sent === 'string' && window.__sent.includes('RESUSCITATION RECORD')), 'Android app: Share goes through the app');
+    check(q.errs.length === 0, 'no page errors (share and back-timing)', q.errs.join(' | '));
+  }
+
   // --- Mobile: rhythm buttons visible without scrolling
   p = await fresh({ width: 390, height: 844 });
   await p.click('#start-arrest-btn');
