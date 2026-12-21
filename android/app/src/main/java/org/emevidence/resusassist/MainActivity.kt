@@ -173,6 +173,22 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             if (ttsReady) tts?.stop()
         }
 
+        /** Hands the record (plain text) to the phone's share sheet: email, notes, messages and so on. */
+        @JavascriptInterface
+        fun share(text: String) {
+            runOnUiThread {
+                try {
+                    val send = Intent(Intent.ACTION_SEND)
+                    send.type = "text/plain"
+                    send.putExtra(Intent.EXTRA_SUBJECT, getString(R.string.app_name) + " record")
+                    send.putExtra(Intent.EXTRA_TEXT, text.take(100_000))
+                    startActivity(Intent.createChooser(send, null))
+                } catch (e: ActivityNotFoundException) {
+                    Toast.makeText(this@MainActivity, R.string.no_app_for_link, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+
         @JavascriptInterface
         fun print() {
             runOnUiThread {
