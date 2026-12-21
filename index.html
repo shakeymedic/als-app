@@ -45,7 +45,10 @@
         .timer-alert { color: #dc2626 !important; }
 
         /* Phone / tablet: timer sticky at the top, guidance straight after it, everything else below */
-        html, body { overflow-x: hidden; }
+        /* Sideways overflow is cut off without turning <body> into a scrolling box: "overflow-x: hidden" on both
+           html and body did that, and the timer then scrolled away with the page instead of staying pinned. */
+        html { overflow-x: hidden; }
+        body { overflow-x: clip; }
         @media (max-width: 1023px) {
             #app-container { flex-direction: column !important; padding: 8px !important; gap: 12px; }
             #app-container > div { width: 100% !important; margin: 0 !important; }
@@ -58,6 +61,27 @@
             #reversible-causes-container { order: 6; }
             #timer-title { display: none; }
             #cpr-cycle-timer-large { font-size: 4rem !important; line-height: 1; margin: 0.75rem 0 !important; }
+        }
+        /* A phone on its side is too short to give up a third of the screen: there the timer scrolls with the page */
+        @media (max-width: 1023px) and (max-height: 560px) {
+            #timer-container { position: static !important; }
+            #check-banner { top: 6px; }
+        }
+        /* Narrow phones: the three tabs fit without sideways scrolling */
+        @media (max-width: 400px) { #main-tabs > :not([hidden]) ~ :not([hidden]) { margin-left: 0.6rem; } }
+        /* Tablets on their side and small laptop windows (1024–1279 px): the three columns are tight, so the side
+           columns get a little more room and their contents shrink to fit instead of being cut off. */
+        @media (min-width: 1024px) and (max-width: 1279px) {
+            #left-column { width: 27% !important; }
+            #timer-title { display: none; }
+            #total-elapsed-time { font-size: 1.5rem; }
+            #cpr-cycle-timer-small { font-size: 1.875rem; }
+            #cycle-label, #total-label { font-size: 0.65rem; }
+            #causes-checklist h3 { font-size: 1rem; }
+            #causes-checklist .grid { grid-template-columns: minmax(0, 1fr) 2.5rem 2.5rem; }
+            #causes-checklist .grid > .font-medium { font-size: 0.8rem; }
+            #causes-checklist .uppercase { font-size: 8px; letter-spacing: 0; }
+            #reversible-causes-container { padding-left: 0.75rem; padding-right: 0.75rem; }
         }
         /* Phone during an arrest (body.has-bar): a fixed bar keeps adrenaline, amiodarone and ROSC under the thumb;
            the title row, the second countdown and the duplicate ROSC buttons go; reversible causes are chips in the guidance. */
@@ -117,6 +141,9 @@
         /* Short laptop screens (e.g. 1366×768 with the browser's own bars taking ~110 px) */
         /* Small laptop: the start screen heading gives up a little space so the paediatric calculator and its note fit */
         @media (min-width: 1024px) and (max-height: 800px) { body.at-start #guidance-content h2 { margin-bottom: 0.75rem; } }
+        /* Short laptop with the paediatric / neonatal quick reference showing: no room for the one-tap notes
+           without scrolling the drug buttons, so the note box alone is kept (the notes are typed on a laptop anyway) */
+        @media (min-width: 1024px) and (max-height: 800px) { #patient-info-display:not(.hidden) + #left-panel-combined #quick-notes { display: none; } }
         @media (min-width: 1024px) and (max-height: 720px) {
             #interventions-block h3 { display: none; }
             #left-panel-combined { padding: 12px !important; }
@@ -155,25 +182,25 @@
 </head>
 <body class="bg-slate-50 text-slate-800 flex flex-col min-h-screen">
 
-    <div id="summary-modal" class="fixed inset-0 bg-slate-900 bg-opacity-75 z-[100] hidden flex items-center justify-center p-4">
+    <div id="summary-modal" class="fixed inset-0 bg-slate-900 bg-opacity-75 z-[100] hidden flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Resuscitation record">
         <div class="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-hidden flex flex-col">
             <div class="p-4 sm:p-6 border-b border-slate-200 flex justify-between items-center bg-slate-50 rounded-t-xl">
                 <h2 class="text-2xl font-bold text-slate-800 flex items-center">
                     <i data-lucide="clipboard-list" class="mr-2"></i> Resuscitation Record
                 </h2>
-                <button onclick="closeSummary()" class="text-slate-400 hover:text-slate-600 no-print" aria-label="Close">
+                <button onclick="closeSummary()" class="text-slate-500 hover:text-slate-700 no-print min-w-[44px] min-h-[44px] flex items-center justify-center" aria-label="Close">
                     <i data-lucide="x" class="w-6 h-6"></i>
                 </button>
             </div>
             <div id="summary-content" class="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1"></div>
             <div class="p-4 border-t border-slate-200 bg-slate-50 rounded-b-xl flex flex-wrap gap-2 justify-end no-print">
-                <button id="copy-record-btn" onclick="copyFullRecord(this)" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg flex items-center">
+                <button id="copy-record-btn" onclick="copyFullRecord(this)" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 min-h-[44px] rounded-lg flex items-center">
                     <i data-lucide="copy" class="w-4 h-4 mr-2"></i> Copy Full Record
                 </button>
-                <button onclick="printRecord()" class="bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold py-2 px-4 rounded-lg flex items-center">
+                <button onclick="printRecord()" class="bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold py-2 px-4 min-h-[44px] rounded-lg flex items-center">
                     <i data-lucide="printer" class="w-4 h-4 mr-2"></i> Print
                 </button>
-                <button onclick="closeSummary()" class="bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold py-2 px-4 rounded-lg">
+                <button onclick="closeSummary()" class="bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold py-2 px-4 min-h-[44px] rounded-lg">
                     Close
                 </button>
             </div>
@@ -181,7 +208,7 @@
     </div>
 
     <!-- In-page dialog (replaces confirm()/alert(), which are blocked in sandboxed pages such as SharePoint) -->
-    <div id="app-dialog" class="fixed inset-0 bg-slate-900 bg-opacity-75 z-[200] hidden flex items-center justify-center p-4 no-print" role="dialog" aria-modal="true">
+    <div id="app-dialog" class="fixed inset-0 bg-slate-900 bg-opacity-75 z-[200] hidden flex items-center justify-center p-4 no-print" role="dialog" aria-modal="true" aria-labelledby="app-dialog-title">
         <div class="bg-white rounded-xl shadow-2xl w-full max-w-md p-6">
             <h2 id="app-dialog-title" class="text-xl font-bold text-slate-800 mb-2"></h2>
             <div id="app-dialog-body" class="text-slate-600 text-sm mb-5"></div>
@@ -192,9 +219,9 @@
     <!-- Phones only: the four things used most during an arrest, always within reach (see renderBar()) -->
     <div id="phone-bar" class="hidden fixed bottom-0 inset-x-0 z-[90] bg-white border-t-2 border-slate-300 shadow-2xl px-2 pt-2 no-print" style="padding-bottom: max(8px, env(safe-area-inset-bottom))">
         <div id="phone-bar-grid" class="grid grid-cols-4 gap-2">
-            <button id="bar-adrenaline" type="button" data-bar="adrenaline" class="relative bg-purple-500 text-white font-bold rounded-lg min-h-[56px] px-1 text-sm leading-tight flex flex-col items-center justify-center"></button>
-            <button id="bar-amiodarone" type="button" data-bar="amiodarone" class="relative bg-orange-500 text-white font-bold rounded-lg min-h-[56px] px-1 text-sm leading-tight flex flex-col items-center justify-center"></button>
-            <button id="bar-rosc" type="button" data-bar="rosc" class="bg-green-500 text-white font-bold rounded-lg min-h-[56px] px-1 text-sm leading-tight"></button>
+            <button id="bar-adrenaline" type="button" data-bar="adrenaline" class="relative bg-purple-600 text-white font-bold rounded-lg min-h-[56px] px-1 text-sm leading-tight flex flex-col items-center justify-center"></button>
+            <button id="bar-amiodarone" type="button" data-bar="amiodarone" class="relative bg-orange-700 text-white font-bold rounded-lg min-h-[56px] px-1 text-sm leading-tight flex flex-col items-center justify-center"></button>
+            <button id="bar-rosc" type="button" data-bar="rosc" class="bg-green-700 text-white font-bold rounded-lg min-h-[56px] px-1 text-sm leading-tight"></button>
             <button id="bar-more" type="button" data-bar="more" class="bg-slate-200 text-slate-800 font-bold rounded-lg min-h-[56px] px-1 text-sm leading-tight border border-slate-300">More drugs &amp; airway</button>
         </div>
     </div>
@@ -253,7 +280,7 @@
                     </div>
                 </div>
                 <p id="timer-subline" class="hidden mt-2 text-base font-bold text-slate-600 text-center rounded-lg px-2 py-1"></p>
-                <button id="sound-unlock" type="button" class="hidden mt-2 w-full bg-amber-500 hover:bg-amber-600 text-white text-base font-bold py-2 px-3 rounded-lg flex items-center justify-center">
+                <button id="sound-unlock" type="button" class="hidden mt-2 w-full bg-amber-400 hover:bg-amber-500 text-slate-900 text-base font-bold py-2 px-3 rounded-lg flex items-center justify-center">
                     <i data-lucide="volume-x" class="w-5 h-5 mr-2"></i> Tap here to turn sound on
                 </button>
                 <p id="sound-warning" role="alert" class="hidden mt-2 w-full bg-red-600 text-white text-base font-bold py-2 px-3 rounded-lg text-center"></p>
@@ -262,13 +289,13 @@
             <div id="controls-panel" class="bg-white p-4 rounded-xl shadow-lg">
                  <h3 class="font-bold text-lg mb-3 text-center text-slate-600 lg:hidden">Controls</h3>
                  <div class="space-y-3">
-                    <button id="manual-check-btn" class="w-full bg-yellow-500 hover:bg-yellow-600 text-white font-bold py-3 px-2 rounded-lg shadow-md flex items-center justify-center transition-transform transform hover:scale-105 hidden">
+                    <button id="manual-check-btn" class="w-full bg-yellow-400 hover:bg-yellow-500 text-slate-900 font-bold py-3 px-2 rounded-lg shadow-md flex items-center justify-center transition-transform transform hover:scale-105 hidden">
                         <i data-lucide="activity" class="mr-2"></i> <span id="manual-check-label">Check rhythm now</span>
                     </button>
-                    <button id="rosc-btn" class="w-full bg-green-500 hover:bg-green-600 text-white font-bold py-3 px-2 rounded-lg shadow-md flex items-center justify-center transition-transform transform hover:scale-105 hidden">
+                    <button id="rosc-btn" class="w-full bg-green-700 hover:bg-green-800 text-white font-bold py-3 px-2 rounded-lg shadow-md flex items-center justify-center transition-transform transform hover:scale-105 hidden">
                         <i data-lucide="heart-pulse" class="mr-2"></i> <span id="rosc-label">ROSC Achieved</span>
                     </button>
-                    <button id="rearrest-btn" class="w-full bg-orange-500 hover:bg-orange-600 text-white font-bold py-3 px-2 rounded-lg shadow-md flex items-center justify-center transition-transform transform hover:scale-105 hidden">
+                    <button id="rearrest-btn" class="w-full bg-orange-700 hover:bg-orange-800 text-white font-bold py-3 px-2 rounded-lg shadow-md flex items-center justify-center transition-transform transform hover:scale-105 hidden">
                         <i data-lucide="alert-circle" class="mr-2"></i> Re-arrest
                     </button>
                     <button id="end-arrest-btn" class="w-full font-bold py-3 px-2 rounded-lg shadow-md flex items-center justify-center transition-colors bg-slate-400 text-slate-700 cursor-not-allowed" disabled>
@@ -285,7 +312,7 @@
 
         <div id="main-panel" class="w-full bg-white p-4 sm:p-5 rounded-xl shadow-lg flex flex-col lg:mx-3">
             <div class="border-b border-slate-200 mb-3 flex flex-wrap justify-between items-center gap-2 shrink-0">
-                <nav class="-mb-px flex space-x-4 sm:space-x-6 overflow-x-auto">
+                <nav id="main-tabs" class="-mb-px flex space-x-4 sm:space-x-6 overflow-x-auto">
                     <button id="guidance-tab" class="whitespace-nowrap py-2 px-1 border-b-2 font-medium text-base sm:text-lg border-blue-500 text-blue-600">
                         Guidance
                     </button>
@@ -293,7 +320,7 @@
                         <div class="flex items-center"><i data-lucide="history" class="h-5 w-5 mr-2 hidden sm:block"></i> Event Log</div>
                     </button>
                     <button id="special-circs-tab" class="whitespace-nowrap py-2 px-1 border-b-2 font-medium text-base sm:text-lg border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300">
-                        <div class="flex items-center bg-amber-100 text-amber-900 border border-amber-400 rounded-lg px-2 py-0.5 font-bold"><i data-lucide="alert-triangle" class="h-5 w-5 mr-2 hidden sm:block"></i> Special<span class="hidden sm:inline">&nbsp;circumstance</span><span class="sm:hidden">&nbsp;circs</span> <span id="circ-count" class="hidden ml-2 bg-amber-600 text-white text-xs font-bold px-1.5 rounded-full">0</span></div>
+                        <div class="flex items-center bg-amber-100 text-amber-900 border border-amber-400 rounded-lg px-2 py-0.5 font-bold"><i data-lucide="alert-triangle" class="h-5 w-5 mr-2 hidden sm:block"></i> Special<span class="hidden sm:inline lg:hidden xl:inline">&nbsp;circumstance</span><span class="sm:hidden lg:inline xl:hidden">&nbsp;circs</span> <span id="circ-count" class="hidden ml-2 bg-amber-700 text-white text-xs font-bold px-1.5 rounded-full">0</span></div>
                     </button>
                 </nav>
                 <div id="settings-row" class="flex items-center flex-wrap gap-2 pb-1">
@@ -317,7 +344,20 @@
 
             <div id="content-area" class="flex-grow overflow-y-auto pr-2 pl-2 custom-scrollbar relative">
                 <div id="guidance-content" class="h-full"></div>
-                <div id="log-content" class="hidden"></div>
+                <div id="log-content" class="hidden">
+                    <!-- Phones: notes can be added without leaving the log (laptops have the note box in the right column) -->
+                    <div id="log-tools" class="hidden lg:hidden mb-2 pb-2 border-b border-slate-200">
+                        <div class="flex space-x-2">
+                            <input type="text" id="log-note-input" placeholder="Add note to log (no patient identifiers)..." class="flex-grow bg-slate-100 border border-slate-300 text-slate-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2 min-h-[44px]">
+                            <button id="log-note-add" type="button" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-3 rounded-lg shadow-sm flex items-center justify-center min-w-[44px] min-h-[44px]" aria-label="Add note">
+                                <i data-lucide="plus" class="w-4 h-4 m-0"></i>
+                            </button>
+                        </div>
+                        <div class="quick-notes flex flex-wrap gap-1.5 mt-2"></div>
+                        <p class="text-xs text-slate-500 mt-2">Newest first. The record you copy or print runs in time order.</p>
+                    </div>
+                    <div id="log-list"></div>
+                </div>
                 <div id="special-circs-content" class="hidden"></div>
             </div>
         </div>
@@ -330,9 +370,10 @@
                      <div id="interventions-buttons-grid" class="grid grid-cols-2 gap-2"></div>
                  </div>
                  <div class="mt-3 pt-3 border-t border-slate-200">
+                     <div id="quick-notes" class="quick-notes flex flex-wrap gap-1.5 mb-2"></div>
                      <div class="flex space-x-2">
-                         <input type="text" id="custom-intervention-input" placeholder="Add note to log (no patient identifiers)..." class="flex-grow bg-slate-100 border border-slate-300 text-slate-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2">
-                         <button id="add-intervention-btn" class="bg-blue-500 hover:bg-blue-600 text-white font-bold py-2 px-3 rounded-lg shadow-sm flex items-center justify-center" aria-label="Add note">
+                         <input type="text" id="custom-intervention-input" placeholder="Add note to log (no patient identifiers)..." class="flex-grow bg-slate-100 border border-slate-300 text-slate-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2 min-h-[44px] lg:min-h-0">
+                         <button id="add-intervention-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-3 rounded-lg shadow-sm flex items-center justify-center min-w-[44px] min-h-[44px] lg:min-h-0" aria-label="Add note">
                              <i data-lucide="plus" class="w-4 h-4 m-0"></i>
                          </button>
                      </div>
@@ -1335,21 +1376,21 @@
                 const head = `
                     <div class="flex items-center justify-between gap-2">
                         <span class="font-black uppercase tracking-wide text-sm">${esc(sc.name + band)} <span class="font-semibold normal-case tracking-normal">· ${done}/${steps.length} done</span></span>
-                        <button type="button" data-action="path-open" class="underline text-xs font-bold whitespace-nowrap">Open pathway</button>
+                        <button type="button" data-action="path-open" class="underline text-xs font-bold whitespace-nowrap px-2 min-h-[44px] lg:min-h-0">Open pathway</button>
                     </div>`;
                 let body;
                 if (sc.expanded && !circUsesPaeds(sc)) {
                     body = `
                         <p class="text-sm font-bold mt-0.5">Reversible causes take priority over chest compressions – by clinical priority, not in sequence</p>
-                        <div class="grid grid-cols-2 lg:grid-cols-4 gap-1 mt-1">${steps.map(st => {
+                        <div class="grid grid-cols-2 xl:grid-cols-4 gap-1 mt-1">${steps.map(st => {
                             const d = stepDone(sc.id, st.id);
-                            return `<button type="button" data-action="path-tick" data-circ-id="${sc.id}" data-step="${st.id}" ${d ? 'disabled' : ''} class="text-left text-sm lg:text-xs leading-tight font-semibold rounded-lg border px-2 py-1.5 lg:py-1 ${d ? 'bg-green-100 border-green-400 text-green-900' : 'bg-white border-amber-400 hover:bg-amber-100 text-slate-800'}">${d ? '✓ ' : ''}${esc(st.btn || stepText(st))}</button>`;
+                            return `<button type="button" data-action="path-tick" data-circ-id="${sc.id}" data-step="${st.id}" ${d ? 'disabled' : ''} class="text-left text-sm lg:text-xs leading-tight font-semibold rounded-lg border px-2 py-1.5 lg:py-1 min-h-[44px] lg:min-h-0 ${d ? 'bg-green-100 border-green-400 text-green-900' : 'bg-white border-amber-400 hover:bg-amber-100 text-slate-800'}">${d ? '✓ ' : ''}${esc(st.btn || stepText(st))}</button>`;
                         }).join('')}</div>`;
                 } else if (nx) {
                     body = `
                         <div class="flex items-center justify-between gap-2 mt-1">
                             <span class="${urgent ? 'text-xl font-black' : 'text-base font-semibold'} leading-snug">${esc(stepText(nx))}</span>
-                            <button type="button" data-action="path-tick" data-circ-id="${sc.id}" data-step="${nx.id}" class="shrink-0 ${urgent ? 'bg-red-600 hover:bg-red-700' : 'bg-amber-600 hover:bg-amber-700'} text-white font-bold py-2 px-4 rounded-lg shadow">Done</button>
+                            <button type="button" data-action="path-tick" data-circ-id="${sc.id}" data-step="${nx.id}" class="shrink-0 ${urgent ? 'bg-red-600 hover:bg-red-700' : 'bg-amber-700 hover:bg-amber-800'} text-white font-bold py-2 px-4 rounded-lg shadow">Done</button>
                         </div>`;
                 } else {
                     body = steps.length ? '<p class="text-sm mt-0.5">All actions ticked.</p>' : '';
@@ -1408,9 +1449,9 @@
                     const amio2Due = paedsAmio8 ? (now - amioT) / 1000 >= 480 : state.shocksDelivered >= 5;
                     if (paedsNoAmio) {
                         if (state.shocksDelivered >= 3) li('text-sky-700 font-bold', 'Hypothermia &lt; 30 °C: no amiodarone until &gt; 30 °C');
-                    } else if (state.shocksDelivered >= 3 && antiArrCount() === 0) li('text-orange-600 font-black text-2xl', `Give amiodarone ${state.mode === 'ADULT' ? '300 mg' : paedsAmio}${hypoSev ? ' <span class="font-semibold text-lg">(loading dose; no further doses until &gt; 30 °C)</span>' : ''}${givenBtn('amiodarone', 'bg-orange-600 hover:bg-orange-700')}<span class="block font-normal text-xs text-slate-500">(alternative: lidocaine ${state.mode === 'ADULT' ? '100 mg' : (state.wetflag ? `${paedsLido(state.wetflag)} mg` : '1 mg/kg')} by local decision)</span>`);
-                    else if (!hypoSev && state.mode === 'ADULT' && amio2Due && antiArrCount() === 1 && state.counts.lidocaine === 1) li('text-orange-600 font-black text-2xl', `Give lidocaine 50 mg <span class="font-semibold text-lg">(2nd dose)</span>${givenBtn('lidocaine', 'bg-orange-600 hover:bg-orange-700')}`);
-                    else if (!hypoSev && amio2Due && state.counts.amiodarone === 1 && antiArrCount() === 1) li('text-orange-600 font-black text-2xl', `Give amiodarone ${state.mode === 'ADULT' ? '150 mg' : (state.wetflag ? `${paedsAmio2(state.wetflag)} mg` : '5 mg/kg (max 150 mg)') + ' (2nd dose)'}${paedsAmio8 ? ' <span class="font-semibold text-lg">(hypothermia 30–35 °C: 8 min after 1st dose)</span>' : ''}${givenBtn('amiodarone', 'bg-orange-600 hover:bg-orange-700')}`);
+                    } else if (state.shocksDelivered >= 3 && antiArrCount() === 0) li('text-orange-600 font-black text-2xl', `Give amiodarone ${state.mode === 'ADULT' ? '300 mg' : paedsAmio}${hypoSev ? ' <span class="font-semibold text-lg">(loading dose; no further doses until &gt; 30 °C)</span>' : ''}${givenBtn('amiodarone', 'bg-orange-700 hover:bg-orange-800')}<span class="block font-normal text-xs text-slate-500">(alternative: lidocaine ${state.mode === 'ADULT' ? '100 mg' : (state.wetflag ? `${paedsLido(state.wetflag)} mg` : '1 mg/kg')} by local decision)</span>`);
+                    else if (!hypoSev && state.mode === 'ADULT' && amio2Due && antiArrCount() === 1 && state.counts.lidocaine === 1) li('text-orange-600 font-black text-2xl', `Give lidocaine 50 mg <span class="font-semibold text-lg">(2nd dose)</span>${givenBtn('lidocaine', 'bg-orange-700 hover:bg-orange-800')}`);
+                    else if (!hypoSev && amio2Due && state.counts.amiodarone === 1 && antiArrCount() === 1) li('text-orange-600 font-black text-2xl', `Give amiodarone ${state.mode === 'ADULT' ? '150 mg' : (state.wetflag ? `${paedsAmio2(state.wetflag)} mg` : '5 mg/kg (max 150 mg)') + ' (2nd dose)'}${paedsAmio8 ? ' <span class="font-semibold text-lg">(hypothermia 30–35 °C: 8 min after 1st dose)</span>' : ''}${givenBtn('amiodarone', 'bg-orange-700 hover:bg-orange-800')}`);
                 }
                 if (state.mode === 'ADULT' && state.currentRhythm === 'SHOCKABLE' && state.shocksDelivered >= 3) {
                     li('text-blue-600 font-semibold', 'Consider changing pad position (e.g. anterior–posterior)');
@@ -1515,7 +1556,7 @@
         let weightEditOpen = false;
         const weightPanelHtml = (title, lines, neo) => {
             const tone = neo ? 'text-pink-900' : 'text-teal-900', head = neo ? 'text-pink-800' : 'text-teal-800';
-            const btn = neo ? 'bg-pink-600 hover:bg-pink-700' : 'bg-teal-600 hover:bg-teal-700';
+            const btn = neo ? 'bg-pink-600 hover:bg-pink-700' : 'bg-teal-700 hover:bg-teal-800';
             const editor = weightEditOpen ? `
                 <div id="weight-change" class="font-sans text-sm ${tone} bg-white border rounded-lg px-2 py-2 mb-1">
                     <p class="font-semibold mb-1">Correct the weight. Doses already given stay as logged.</p>
@@ -1526,7 +1567,7 @@
                     </div>
                 </div>` : '';
             const open = state.isArrestActive && !weightEditOpen
-                ? `<button type="button" id="weight-change-open" class="font-sans ${btn} text-white text-xs font-bold leading-5 px-2 rounded shadow whitespace-nowrap">Change weight</button>` : '';
+                ? `<button type="button" id="weight-change-open" class="font-sans ${btn} text-white text-xs font-bold leading-5 px-2 min-h-[44px] lg:min-h-0 rounded shadow whitespace-nowrap">Change weight</button>` : '';
             return `<div class="flex items-center justify-between gap-2 mb-1"><span class="font-bold ${head} text-sm">${title}</span>${open}</div>${editor}${infoGrid(lines, tone)}`;
         };
 
@@ -1565,14 +1606,14 @@
                 : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300';
 
             html += `
-                <button data-intervention="airway_sga" class="relative w-full ${airwayClass(state.counts.sga > 0)} font-semibold py-2 px-2 rounded-lg shadow-sm text-sm border">
+                <button data-intervention="airway_sga" class="relative w-full ${airwayClass(state.counts.sga > 0)} font-semibold py-2 px-2 rounded-lg shadow-sm text-sm border min-h-[44px] lg:min-h-0">
                     Airway (SGA) ${airwayStatus(state.counts.sga > 0)}
                 </button>
-                <button data-intervention="airway_ett" class="relative w-full ${airwayClass(state.counts.ett > 0)} font-semibold py-2 px-2 rounded-lg shadow-sm text-sm border">
+                <button data-intervention="airway_ett" class="relative w-full ${airwayClass(state.counts.ett > 0)} font-semibold py-2 px-2 rounded-lg shadow-sm text-sm border min-h-[44px] lg:min-h-0">
                     Airway (ETT) ${airwayStatus(state.counts.ett > 0)}
                 </button>
                 <div class="col-span-2">
-                     <button data-intervention="access" class="relative w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold py-2 px-8 rounded-lg shadow-sm text-sm border border-slate-300">
+                     <button data-intervention="access" class="relative w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold py-2 px-8 rounded-lg shadow-sm text-sm border border-slate-300 min-h-[44px] lg:min-h-0">
                         IV/IO Access Secured ${accessBadge(state.counts.access)}
                      </button>
                 </div>
@@ -1581,7 +1622,7 @@
             // Not indicated right now (anti-arrhythmic outside a shockable rhythm; arrest drugs after ROSC): dimmed, still usable
             const dim = drug => ((drug === 'amiodarone' && state.currentRhythm !== 'SHOCKABLE') || (state.outcome === 'ROSC' && (drug === 'amiodarone' || drug === 'adrenaline'))) ? 'opacity-50 ' : '';
             const drugBtn = (drug, name, colour, main, sub, span2 = false) => `
-                <button data-drug="${drug}" data-drug-name="${esc(name)}" class="relative ${dim(drug)}${span2 ? 'col-span-2 ' : ''}w-full ${colour} text-white font-bold py-2.5 px-7 rounded-lg shadow-sm text-base leading-tight flex flex-col items-center transition-all transform active:scale-95">
+                <button data-drug="${drug}" data-drug-name="${esc(name)}" class="relative ${dim(drug)}${span2 ? 'col-span-2 ' : ''}w-full ${colour} text-white font-bold py-2.5 px-7 rounded-lg shadow-sm text-base leading-tight flex flex-col items-center justify-center min-h-[44px] lg:min-h-0 transition-all transform active:scale-95">
                     <span>${main}</span>
                     ${sub ? `<span class="text-xs font-medium opacity-95">${sub}</span>` : ''}
                     ${badge(state.counts[drug])}
@@ -1590,36 +1631,36 @@
             if (state.mode === 'ADULT') {
                 const amioNext = state.counts.amiodarone === 0 ? '300 mg' : '150 mg';
                 const w = pathKg();
-                if (adrMod() === 'last') html += drugBtn('adrenaline', `Adrenaline reduced dose (1 mcg/kg or less${w ? `: ${w} mcg or less` : ''})`, 'bg-purple-500 hover:bg-purple-600', 'Adrenaline ≤1mcg/kg', w ? `(≤ ${w} mcg, not 1 mg)` : '(not 1 mg)');
-                else if (adrMod() === 'cs') html += drugBtn('adrenaline', 'Adrenaline 0.05–0.1 mg (reduced dose)', 'bg-purple-500 hover:bg-purple-600', 'Adrenaline 0.05–0.1mg', '(cardiac surgery)');
-                else html += drugBtn('adrenaline', 'Adrenaline 1 mg', 'bg-purple-500 hover:bg-purple-600', 'Adrenaline 1mg', '');
-                html += drugBtn('amiodarone', `Amiodarone ${amioNext}`, 'bg-orange-500 hover:bg-orange-600', 'Amiodarone', `next: ${amioNext}`);
+                if (adrMod() === 'last') html += drugBtn('adrenaline', `Adrenaline reduced dose (1 mcg/kg or less${w ? `: ${w} mcg or less` : ''})`, 'bg-purple-600 hover:bg-purple-700', 'Adrenaline ≤1mcg/kg', w ? `(≤ ${w} mcg, not 1 mg)` : '(not 1 mg)');
+                else if (adrMod() === 'cs') html += drugBtn('adrenaline', 'Adrenaline 0.05–0.1 mg (reduced dose)', 'bg-purple-600 hover:bg-purple-700', 'Adrenaline 0.05–0.1mg', '(cardiac surgery)');
+                else html += drugBtn('adrenaline', 'Adrenaline 1 mg', 'bg-purple-600 hover:bg-purple-700', 'Adrenaline 1mg', '');
+                html += drugBtn('amiodarone', `Amiodarone ${amioNext}`, 'bg-orange-700 hover:bg-orange-800', 'Amiodarone', `next: ${amioNext}`);
                 const lidoNext = antiArrCount() === 0 ? '100 mg' : '50 mg';
-                if (state.currentRhythm === 'SHOCKABLE' && antiArrCount() < 2) html += `<button data-drug="lidocaine" data-drug-name="${esc(`Lidocaine ${lidoNext} (alternative to amiodarone)`)}" class="relative col-span-2 w-full text-slate-500 hover:text-slate-700 font-normal underline text-xs py-1 px-7 min-h-[44px] lg:min-h-0">Alternative: lidocaine ${lidoNext} given instead of amiodarone ${badge(state.counts.lidocaine || 0)}</button>`;
-                html += drugBtn('fluids', 'Fluid 500 ml', 'bg-blue-500 hover:bg-blue-600', 'Fluid 500ml', '', true);
+                if (state.currentRhythm === 'SHOCKABLE' && antiArrCount() < 2) html += `<button data-drug="lidocaine" data-drug-name="${esc(`Lidocaine ${lidoNext} (alternative to amiodarone)`)}" class="relative col-span-2 w-full text-slate-500 hover:text-slate-700 font-normal underline text-xs py-1 px-7 min-h-[44px] lg:min-h-0">Alternative: lidocaine ${lidoNext} given instead of amiodarone ${accessBadge(state.counts.lidocaine || 0)}</button>`;
+                html += drugBtn('fluids', 'Fluid 500 ml', 'bg-blue-600 hover:bg-blue-700', 'Fluid 500ml', '', true);
             } else if (state.mode === 'PAEDS' && state.wetflag) {
                 const wf = state.wetflag;
-                html += drugBtn('adrenaline', `Adrenaline ${wf.adrenaline_mcg} mcg (${wf.adrenaline_vol} ml 1:10,000)`, 'bg-purple-500 hover:bg-purple-600', `Adrenaline ${wf.adrenaline_mcg}mcg`, `(${wf.adrenaline_vol}ml of 1:10k${wf.adrCapped ? ', max' : ''})`);
+                html += drugBtn('adrenaline', `Adrenaline ${wf.adrenaline_mcg} mcg (${wf.adrenaline_vol} ml 1:10,000)`, 'bg-purple-600 hover:bg-purple-700', `Adrenaline ${wf.adrenaline_mcg}mcg`, `(${wf.adrenaline_vol}ml of 1:10k${wf.adrCapped ? ', max' : ''})`);
                 const amioDose = state.counts.amiodarone === 0 ? wf.amiodarone : paedsAmio2(wf);
                 const amioMax = state.counts.amiodarone === 0 ? (wf.amioCapped ? 300 : 0) : (wf.weight * 5 > 150 ? 150 : 0);
-                html += drugBtn('amiodarone', `Amiodarone ${amioDose} mg (5 mg/kg${amioMax ? `, max ${amioMax} mg` : ''})`, 'bg-orange-500 hover:bg-orange-600', `Amiodarone ${amioDose}mg`, amioMax ? '(max dose)' : '(5mg/kg)');
-                if (state.currentRhythm === 'SHOCKABLE' && antiArrCount() === 0) html += `<button data-drug="lidocaine" data-drug-name="${esc(`Lidocaine ${paedsLido(wf)} mg (1 mg/kg, alternative to amiodarone)`)}" class="relative col-span-2 w-full text-slate-500 hover:text-slate-700 font-normal underline text-xs py-1 px-7 min-h-[44px] lg:min-h-0">Alternative: lidocaine ${paedsLido(wf)} mg (1 mg/kg) given instead of amiodarone ${badge(state.counts.lidocaine || 0)}</button>`;
-                html += drugBtn('fluids', `Fluid ${wf.fluids} ml (10 ml/kg${wf.fluidsCapped ? `, max ${PAEDS_FLUID_MAX_ML} ml` : ''})`, 'bg-blue-500 hover:bg-blue-600', `Fluid ${wf.fluids}ml`, wf.fluidsCapped ? '(max dose)' : '(10ml/kg)');
-                html += drugBtn('glucose', `Glucose 10% ${wf.glucose} ml (2 ml/kg${wf.glucoseCapped ? `, max ${PAEDS_GLUCOSE_MAX_ML} ml` : ''})`, 'bg-yellow-500 hover:bg-yellow-600', `Glucose ${wf.glucose}ml`, wf.glucoseCapped ? '(10%, max dose)' : '(10%, 2ml/kg)');
+                html += drugBtn('amiodarone', `Amiodarone ${amioDose} mg (5 mg/kg${amioMax ? `, max ${amioMax} mg` : ''})`, 'bg-orange-700 hover:bg-orange-800', `Amiodarone ${amioDose}mg`, amioMax ? '(max dose)' : '(5mg/kg)');
+                if (state.currentRhythm === 'SHOCKABLE' && antiArrCount() === 0) html += `<button data-drug="lidocaine" data-drug-name="${esc(`Lidocaine ${paedsLido(wf)} mg (1 mg/kg, alternative to amiodarone)`)}" class="relative col-span-2 w-full text-slate-500 hover:text-slate-700 font-normal underline text-xs py-1 px-7 min-h-[44px] lg:min-h-0">Alternative: lidocaine ${paedsLido(wf)} mg (1 mg/kg) given instead of amiodarone ${accessBadge(state.counts.lidocaine || 0)}</button>`;
+                html += drugBtn('fluids', `Fluid ${wf.fluids} ml (10 ml/kg${wf.fluidsCapped ? `, max ${PAEDS_FLUID_MAX_ML} ml` : ''})`, 'bg-blue-600 hover:bg-blue-700', `Fluid ${wf.fluids}ml`, wf.fluidsCapped ? '(max dose)' : '(10ml/kg)');
+                html += drugBtn('glucose', `Glucose 10% ${wf.glucose} ml (2 ml/kg${wf.glucoseCapped ? `, max ${PAEDS_GLUCOSE_MAX_ML} ml` : ''})`, 'bg-yellow-700 hover:bg-yellow-800', `Glucose ${wf.glucose}ml`, wf.glucoseCapped ? '(10%, max dose)' : '(10%, 2ml/kg)');
             } else if (state.mode === 'PAEDS') {
                 html += `
                     <div class="col-span-2 text-center text-sm text-teal-800 bg-teal-50 border border-teal-200 rounded-lg p-3">
                         <p class="font-semibold mb-2">Enter weight for weight-based drug doses</p>
                         <div class="flex space-x-2 justify-center">
                             <input type="number" id="paeds-drug-weight" placeholder="Weight (kg)" step="0.1" min="0.5" max="150" class="p-2 border rounded w-28 text-center text-slate-900">
-                            <button type="button" id="paeds-weight-set" class="bg-teal-600 hover:bg-teal-700 text-white font-bold py-2 px-3 rounded shadow">Set</button>
+                            <button type="button" id="paeds-weight-set" class="bg-teal-700 hover:bg-teal-800 text-white font-bold py-2 px-3 rounded shadow">Set</button>
                         </div>
                     </div>`;
             } else if (state.mode === 'NEO') {
                 const d = neoDoses(neoWeight());
-                html += drugBtn('adrenaline', `Adrenaline ${d.adrenaline_mcg} mcg IV (${d.adrenaline_vol} ml 1:10,000)`, 'bg-purple-500 hover:bg-purple-600', `Adrenaline ${d.adrenaline_vol}ml`, '(1:10,000, 20mcg/kg)');
-                html += drugBtn('fluids', `Volume ${d.fluids} ml (10 ml/kg)`, 'bg-blue-500 hover:bg-blue-600', `Volume ${d.fluids}ml`, '(10ml/kg)');
-                html += drugBtn('glucose', `Glucose 10% ${d.glucose} ml (2 ml/kg)`, 'bg-yellow-500 hover:bg-yellow-600', `Glucose ${d.glucose}ml`, '(10%, 2ml/kg, if low)', true);
+                html += drugBtn('adrenaline', `Adrenaline ${d.adrenaline_mcg} mcg IV (${d.adrenaline_vol} ml 1:10,000)`, 'bg-purple-600 hover:bg-purple-700', `Adrenaline ${d.adrenaline_vol}ml`, '(1:10,000, 20mcg/kg)');
+                html += drugBtn('fluids', `Volume ${d.fluids} ml (10 ml/kg)`, 'bg-blue-600 hover:bg-blue-700', `Volume ${d.fluids}ml`, '(10ml/kg)');
+                html += drugBtn('glucose', `Glucose 10% ${d.glucose} ml (2 ml/kg)`, 'bg-yellow-700 hover:bg-yellow-800', `Glucose ${d.glucose}ml`, '(10%, 2ml/kg, if low)', true);
             }
             // Buttons for the active special circumstance pathways (the same ticks as on the pathway card)
             if (state.mode !== 'NEO') activeCircs().forEach(sc => {
@@ -1629,7 +1670,7 @@
                 html += `<div class="col-span-2 text-[11px] font-bold uppercase tracking-wide text-amber-800 mt-1 -mb-1">${esc(sc.name)}</div>`;
                 html += steps.map(st => {
                     const n = stepTimes(sc.id, st.id).length, full = stepFull(sc.id, st);
-                    return `<button data-path-step="${sc.id}:${st.id}" ${full ? 'disabled' : ''} class="relative w-full font-semibold py-1.5 px-2 rounded-lg shadow-sm text-xs leading-tight border ${n ? 'bg-green-100 border-green-500 text-green-900' : 'bg-amber-100 hover:bg-amber-200 border-amber-400 text-amber-900'}">${n ? '✓ ' : ''}${esc(st.btn)}${st.repeat ? ` <span class="font-bold">${n}/${st.repeat}</span>` : ''}</button>`;
+                    return `<button data-path-step="${sc.id}:${st.id}" ${full ? 'disabled' : ''} class="relative w-full font-semibold py-1.5 px-2 min-h-[44px] lg:min-h-0 rounded-lg shadow-sm text-xs leading-tight border ${n ? 'bg-green-100 border-green-500 text-green-900' : 'bg-amber-100 hover:bg-amber-200 border-amber-400 text-amber-900'}">${n ? '✓ ' : ''}${esc(st.btn)}${st.repeat ? ` <span class="font-bold">${n}/${st.repeat}</span>` : ''}</button>`;
                 }).join('');
             });
             interventionsButtonsGrid.innerHTML = html;
@@ -1660,7 +1701,7 @@
                             <div class="mb-3 lg:mb-6 p-3 rounded-lg border border-amber-300 bg-amber-50 text-left text-sm text-amber-900 flex flex-wrap items-center justify-between gap-2">
                                 <span><strong>Previous record on this device:</strong> ${esc(MODE_LABEL[saved.mode])}, started ${esc(formatDate(saved.startTime))} ${esc(formatClock(saved.startTime))} – ${esc(outcomeLabel(saved))}</span>
                                 <span class="flex gap-2">
-                                    <button data-action="resume-saved" class="bg-amber-600 hover:bg-amber-700 text-white font-bold py-1 px-4 rounded min-h-[44px] lg:min-h-0">Open</button>
+                                    <button data-action="resume-saved" class="bg-amber-700 hover:bg-amber-800 text-white font-bold py-1 px-4 rounded min-h-[44px] lg:min-h-0">Open</button>
                                     <button data-action="discard-saved" class="bg-white border border-amber-300 text-amber-800 font-bold py-1 px-4 rounded min-h-[44px] lg:min-h-0">Clear</button>
                                 </span>
                             </div>` : ''}
@@ -1669,10 +1710,10 @@
                                 <button data-action="protocol" data-mode="ADULT" class="${mode === 'ADULT' ? 'ring-4 ring-blue-500 font-bold bg-blue-700' : 'opacity-70 hover:opacity-100 bg-blue-600'} text-white px-2 py-3 lg:p-4 rounded-xl shadow-lg transition-all">
                                     <div class="text-base lg:text-lg leading-tight">Adult ALS</div>
                                 </button>
-                                <button data-action="protocol" data-mode="PAEDS" class="${mode === 'PAEDS' ? 'ring-4 ring-teal-500 font-bold bg-teal-600' : 'opacity-70 hover:opacity-100 bg-teal-500'} text-white px-2 py-3 lg:p-4 rounded-xl shadow-lg transition-all">
+                                <button data-action="protocol" data-mode="PAEDS" class="${mode === 'PAEDS' ? 'ring-4 ring-teal-500 font-bold bg-teal-700' : 'opacity-70 hover:opacity-100 bg-teal-600'} text-white px-2 py-3 lg:p-4 rounded-xl shadow-lg transition-all">
                                     <div class="text-base lg:text-lg leading-tight">Paediatric PLS</div>
                                 </button>
-                                <button data-action="protocol" data-mode="NEO" class="${mode === 'NEO' ? 'ring-4 ring-pink-500 font-bold bg-pink-600' : 'opacity-70 hover:opacity-100 bg-pink-500'} text-white px-2 py-3 lg:p-4 rounded-xl shadow-lg transition-all">
+                                <button data-action="protocol" data-mode="NEO" class="${mode === 'NEO' ? 'ring-4 ring-pink-500 font-bold bg-pink-700' : 'opacity-70 hover:opacity-100 bg-pink-600'} text-white px-2 py-3 lg:p-4 rounded-xl shadow-lg transition-all">
                                     <div class="text-base lg:text-lg leading-tight">Neonatal NLS</div>
                                 </button>
                             </div>
@@ -1683,7 +1724,7 @@
                                 <div class="flex space-x-2 mb-2">
                                     <input type="number" id="input-age" placeholder="Age (years)" step="0.1" min="0" max="18" value="${state.patientAge ?? ''}" class="p-2 border rounded w-1/3">
                                     <input type="number" id="input-weight" placeholder="Weight (kg)" step="0.1" min="0.5" max="150" value="${state.patientWeight || ''}" class="p-2 border rounded w-1/3">
-                                    <button data-action="calc-age" class="bg-teal-600 hover:bg-teal-700 text-white font-bold py-2 px-4 rounded w-1/3 shadow">Calculate</button>
+                                    <button data-action="calc-age" class="bg-teal-700 hover:bg-teal-800 text-white font-bold py-2 px-4 rounded w-1/3 shadow">Calculate</button>
                                 </div>
                                 <p class="text-xs text-teal-700">Age estimates weight (APLS, validated to 12 years). Under 1 year: use decimals (0.5 = 6 months). Actual weight overrides the estimate. RCUK 2025: parent-reported weight first, then a length tape; ideal body weight if high BMI.</p>
                                 ${wetflagResultsHtml()}
@@ -1729,7 +1770,7 @@
                                 </div>`).join('')}
                             </div>
                             <div class="mt-8 space-y-3">
-                                <button id="continue-from-pre-arrest-btn" data-action="pre-continue" class="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-4 px-4 rounded-lg text-xl shadow-lg flex items-center justify-center">
+                                <button id="continue-from-pre-arrest-btn" data-action="pre-continue" class="w-full bg-green-700 hover:bg-green-800 text-white font-bold py-4 px-4 rounded-lg text-xl shadow-lg flex items-center justify-center">
                                     Continue to Rhythm Check
                                 </button>
                                 <button data-action="pre-back" class="w-full text-slate-500 hover:text-slate-700 text-sm underline">Back</button>
@@ -1771,18 +1812,18 @@
                                 <h2 class="text-2xl font-bold text-yellow-500 flex items-center justify-center mb-2"><i data-lucide="alert-triangle" class="mr-2"></i>Reassess</h2>
                                 <p class="text-slate-600 mb-6">Heart rate and chest movement</p>
                                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                    <button id="neo-hr-lt60-btn" data-action="neo-cpr" class="bg-red-500 hover:bg-red-600 text-white font-bold py-6 px-4 rounded-lg text-lg shadow-md">
+                                    <button id="neo-hr-lt60-btn" data-action="neo-cpr" class="bg-red-600 hover:bg-red-700 text-white font-bold py-6 px-4 rounded-lg text-lg shadow-md">
                                         HR &lt; 60 – Compressions 3:1
                                         <span class="block text-xs font-normal opacity-90">after 30 s of effective ventilation</span>
                                     </button>
-                                    <button id="neo-hr-ge60-btn" data-action="neo-vent" class="bg-blue-500 hover:bg-blue-600 text-white font-bold py-6 px-4 rounded-lg text-lg shadow-md">
+                                    <button id="neo-hr-ge60-btn" data-action="neo-vent" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-6 px-4 rounded-lg text-lg shadow-md">
                                         HR ≥ 60 – Ventilate
                                         <span class="block text-xs font-normal opacity-90">no compressions</span>
                                     </button>
-                                    <button id="neo-chest-btn" data-action="neo-chest" class="bg-amber-500 hover:bg-amber-600 text-white font-bold py-4 px-4 rounded-lg shadow-md">
+                                    <button id="neo-chest-btn" data-action="neo-chest" class="bg-amber-400 hover:bg-amber-500 text-slate-900 font-bold py-4 px-4 rounded-lg shadow-md">
                                         Chest not moving
                                     </button>
-                                    <button id="assess-rosc-btn" data-action="rosc" class="bg-green-500 hover:bg-green-600 text-white font-bold py-4 px-4 rounded-lg shadow-md">
+                                    <button id="assess-rosc-btn" data-action="rosc" class="bg-green-700 hover:bg-green-800 text-white font-bold py-4 px-4 rounded-lg shadow-md">
                                         HR &gt; 100 &amp; breathing – Stable
                                     </button>
                                 </div>
@@ -1797,19 +1838,19 @@
                                     <div class="rounded-xl border-2 border-red-300 bg-red-50 p-3">
                                         <p class="text-xs font-bold text-red-700 uppercase mb-2">Shockable</p>
                                         <div class="grid grid-cols-2 gap-2">
-                                            <button id="rhythm-vf-btn" data-action="rhythm" data-rhythm="VF" class="bg-red-500 hover:bg-red-600 text-white font-bold py-6 px-2 rounded-lg text-lg shadow-md">VF</button>
-                                            <button id="rhythm-pvt-btn" data-action="rhythm" data-rhythm="PVT" class="bg-red-500 hover:bg-red-600 text-white font-bold py-6 px-2 rounded-lg text-lg shadow-md">pVT</button>
+                                            <button id="rhythm-vf-btn" data-action="rhythm" data-rhythm="VF" class="bg-red-600 hover:bg-red-700 text-white font-bold py-6 px-2 rounded-lg text-lg shadow-md">VF</button>
+                                            <button id="rhythm-pvt-btn" data-action="rhythm" data-rhythm="PVT" class="bg-red-600 hover:bg-red-700 text-white font-bold py-6 px-2 rounded-lg text-lg shadow-md">pVT</button>
                                         </div>
                                     </div>
                                     <div class="rounded-xl border-2 border-blue-300 bg-blue-50 p-3">
                                         <p class="text-xs font-bold text-blue-700 uppercase mb-2">Non-shockable</p>
                                         <div class="grid grid-cols-2 gap-2">
-                                            <button id="rhythm-pea-btn" data-action="rhythm" data-rhythm="PEA" class="bg-blue-500 hover:bg-blue-600 text-white font-bold py-6 px-2 rounded-lg text-lg shadow-md">PEA</button>
-                                            <button id="rhythm-asys-btn" data-action="rhythm" data-rhythm="ASYS" class="bg-blue-500 hover:bg-blue-600 text-white font-bold py-6 px-2 rounded-lg text-lg shadow-md">Asystole</button>
+                                            <button id="rhythm-pea-btn" data-action="rhythm" data-rhythm="PEA" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-6 px-2 rounded-lg text-lg shadow-md">PEA</button>
+                                            <button id="rhythm-asys-btn" data-action="rhythm" data-rhythm="ASYS" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-6 px-2 rounded-lg text-lg shadow-md">Asystole</button>
                                         </div>
                                     </div>
                                 </div>
-                                <button id="assess-rosc-btn" data-action="rosc" class="mt-4 w-full bg-green-500 hover:bg-green-600 text-white font-bold py-3 px-4 rounded-lg shadow-md">
+                                <button id="assess-rosc-btn" data-action="rosc" class="mt-4 w-full bg-green-700 hover:bg-green-800 text-white font-bold py-3 px-4 rounded-lg shadow-md">
                                     Pulse / signs of life – ROSC
                                 </button>
                             </div>`;
@@ -1823,7 +1864,7 @@
                             <p class="text-xl text-slate-600 mb-3">Energy: <strong>150–200 J biphasic (per device); escalate if possible</strong></p>
                             <div class="flex flex-wrap items-center justify-center gap-2 mb-6 text-sm">
                                 <span class="text-slate-400">Record energy (optional):</span>
-                                ${[150, 200, 360].map(j => `<button data-action="energy" data-energy="${j}" class="px-3 py-1 rounded-full border ${state.shockEnergy === j ? 'bg-red-600 text-white border-red-600' : 'bg-white text-slate-600 border-slate-300'}">${j} J</button>`).join('')}
+                                ${[150, 200, 360].map(j => `<button data-action="energy" data-energy="${j}" class="px-4 py-1 min-h-[44px] lg:min-h-0 rounded-full border ${state.shockEnergy === j ? 'bg-red-600 text-white border-red-600' : 'bg-white text-slate-600 border-slate-300'}">${j} J</button>`).join('')}
                             </div>`;
                     } else {
                         const escalate = state.shocksDelivered + 1 >= 5; // RCUK 2025 PLS algorithm (Nov 2025 V2): "from 5th shock escalate stepwise to 8 J/kg (max 360 J)" – Jake's decision 8 Nov 2026 (the guideline text says more than five shocks)
@@ -1842,7 +1883,7 @@
                             </button>
                             ${stackEligible() ? `<p id="stack-note" class="mt-3 p-2 bg-amber-50 border-2 border-amber-400 rounded-lg text-amber-900 text-base font-semibold">${esc(stackedCirc().name)}: up to 3 consecutive shocks for initial VF/pVT. After this shock the app asks whether to shock again before CPR.</p>` : ''}
                             ${state.counts.shocks === 0 ? `<p id="pad-note" class="text-base text-slate-600 mt-4 max-w-lg mx-auto">${esc(padText())}</p>` : ''}
-                            <button data-action="shock-back" class="mt-4 text-sm text-slate-500 hover:text-slate-700 underline">Not shocked – back to rhythm check</button>
+                            <button data-action="shock-back" class="mt-4 px-4 min-h-[44px] lg:min-h-0 text-sm text-slate-500 hover:text-slate-700 underline">Not shocked – back to rhythm check</button>
                         </div>`;
                     break;
                 }
@@ -1858,7 +1899,7 @@
                                 <button id="stack-shock-btn" data-action="stack-shock" class="bg-red-600 hover:bg-red-700 text-white font-black py-6 px-4 rounded-xl text-xl shadow-xl">Still VF / pVT – deliver shock ${n + 1} of 3</button>
                                 <button id="stack-cpr-btn" data-action="stack-cpr" class="bg-slate-700 hover:bg-slate-800 text-white font-bold py-6 px-4 rounded-xl text-xl shadow-md">Rhythm changed or not shocking again – start CPR</button>
                             </div>
-                            <button id="assess-rosc-btn" data-action="rosc" class="mt-4 w-full bg-green-500 hover:bg-green-600 text-white font-bold py-3 px-4 rounded-lg shadow-md">Pulse / signs of life – ROSC</button>
+                            <button id="assess-rosc-btn" data-action="rosc" class="mt-4 w-full bg-green-700 hover:bg-green-800 text-white font-bold py-3 px-4 rounded-lg shadow-md">Pulse / signs of life – ROSC</button>
                         </div>`;
                     break;
                 }
@@ -1931,7 +1972,7 @@
                             <details class="rosc-sec" ${wideOpen()}><summary class="font-semibold text-slate-700 cursor-pointer py-2.5 lg:py-0">E - Exposure / Temperature</summary><ul class="list-disc list-inside text-sm text-slate-600 ml-2"><li>If comatose: actively prevent fever, temperature &le; 37.5&deg;C.</li><li>Prevent fever for at least 72 h (RCUK algorithm, March 2026; guideline text says 36&ndash;72 h).</li></ul></details>
                             </div>
                             <div class="mt-4 pt-4 border-t border-green-200">
-                                <a href="https://www.resus.org.uk/sites/default/files/2026-03/RCUK%20G2025%20ADULT%20PRC%20March%20V3.pdf" target="_blank" rel="noopener" class="inline-flex items-center justify-center w-full px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-medium rounded-md shadow-sm transition-colors">
+                                <a href="https://www.resus.org.uk/sites/default/files/2026-03/RCUK%20G2025%20ADULT%20PRC%20March%20V3.pdf" target="_blank" rel="noopener" class="inline-flex items-center justify-center w-full px-4 py-2 min-h-[44px] bg-green-700 hover:bg-green-800 text-white text-sm font-medium rounded-md shadow-sm transition-colors">
                                     <i data-lucide="external-link" class="w-4 h-4 mr-2"></i> View Full 2025 RCUK Post-ROSC Guide
                                 </a>
                             </div>`;
@@ -1942,7 +1983,7 @@
                                 <h2 class="text-2xl font-bold text-green-600 flex items-center">
                                     <i data-lucide="check-circle" class="mr-2 w-8 h-8"></i>${mode === 'NEO' ? 'Stabilised' : 'ROSC Achieved'}
                                 </h2>
-                                <button data-action="view-summary" class="bg-white px-3 py-1.5 rounded-lg border border-green-300 shadow-sm text-green-700 font-bold hover:bg-green-100">View &amp; Copy Resus Record</button>
+                                <button data-action="view-summary" class="bg-white px-3 py-1.5 min-h-[44px] lg:min-h-0 rounded-lg border border-green-300 shadow-sm text-green-800 font-bold hover:bg-green-100">View &amp; Copy Resus Record</button>
                             </div>
                             <div class="text-left space-y-2">
                                 ${pathwayRoscHtml()}
@@ -1982,17 +2023,35 @@
             refreshIcons();
         };
 
+        // One-tap notes for the things a scribe writes most often. They are timed log lines only, not guidance.
+        const QUICK_NOTES = {
+            ADULT: ['Blood gas taken', 'Echo / ultrasound done', 'Mechanical CPR started', 'Senior / ICU help called', 'Family updated'],
+            PAEDS: ['Blood gas taken', 'Echo / ultrasound done', 'Paediatric team / PICU called', 'Family updated'],
+            NEO: ['Blood gas taken', 'Saturation probe on', 'Neonatal team called', 'Parents updated']
+        };
+        const renderQuickNotes = () => {
+            const html = state.startTime ? (QUICK_NOTES[state.mode] || []).map(n =>
+                `<button type="button" data-quick-note="${esc(n)}" class="bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-full px-3 text-sm lg:text-xs font-semibold min-h-[44px] lg:min-h-0 lg:py-1">+ ${esc(n)}</button>`).join('') : '';
+            document.querySelectorAll('.quick-notes').forEach(el => { if (el.dataset.drawn !== html) { el.innerHTML = html; el.dataset.drawn = html; } });
+            $('log-tools').classList.toggle('hidden', !state.startTime);
+        };
+
+        // Laptops: time order, scrolled to the newest line. Phones: the page itself scrolls, so the newest line is first.
+        const logNewestFirst = () => window.matchMedia('(max-width: 1023px)').matches;
         const renderLog = () => {
+            renderQuickNotes();
+            const list = $('log-list');
             if (!state.log.length) {
-                logContent.innerHTML = '<p class="text-slate-400 italic p-2">No events yet.</p>';
+                list.innerHTML = '<p class="text-slate-400 italic p-2">No events yet.</p>';
                 return;
             }
-            logContent.innerHTML = state.log.map(e => `
-                <div class="py-2 px-1 border-b border-slate-100 flex justify-between gap-3 text-sm">
-                    <span class="font-semibold min-w-0 break-words ${e.voided ? 'line-through text-slate-400' : 'text-slate-700'}">${esc(e.message)}${e.voided ? ' <span class="no-underline text-xs text-red-500">(entered in error)</span>' : ''}</span>
-                    <span class="text-slate-400 text-xs whitespace-nowrap font-mono">${tPlus(e.t)} · ${formatClock(e.t)}</span>
+            const entries = logNewestFirst() ? [...state.log].reverse() : state.log;
+            list.innerHTML = entries.map(e => `
+                <div class="py-2 px-1 border-b border-slate-100 flex justify-between items-start gap-3 text-sm">
+                    <span class="font-semibold min-w-0 break-words ${e.voided ? 'line-through text-slate-400' : 'text-slate-700'}">${esc(e.message)}${e.voided ? ' <span class="no-underline text-xs text-red-600">(entered in error)</span>' : ''}</span>
+                    <span class="flex items-center gap-2 shrink-0">${e.type === 'note' && !e.voided ? `<button type="button" data-void-note="${e.seq}" class="text-xs text-slate-500 underline px-2 min-h-[44px] lg:min-h-0" title="Marks this note as entered in error">error</button>` : ''}<span class="text-slate-500 text-xs whitespace-nowrap font-mono">${tPlus(e.t)} · ${formatClock(e.t)}</span></span>
                 </div>`).join('');
-            if (!logContent.classList.contains('hidden')) contentArea.scrollTop = contentArea.scrollHeight;
+            if (!logContent.classList.contains('hidden') && !logNewestFirst()) contentArea.scrollTop = contentArea.scrollHeight;
         };
 
         // One ROSC button at a time: at the rhythm check the guidance has its own, right under the rhythm buttons
@@ -2063,7 +2122,7 @@
             timerContainer.classList.toggle('bg-red-100', phase === 'count' || phase === 'now');
             timerContainer.classList.toggle('bg-white', !phase);
             if (!phase) return;
-            box.classList.toggle('bg-amber-500', phase === 'warn');
+            box.classList.toggle('bg-amber-600', phase === 'warn');
             box.classList.toggle('bg-red-600', phase !== 'warn');
             const neo = state.mode === 'NEO';
             if (phase === 'now') {
@@ -2421,7 +2480,7 @@
                 title: 'End this resuscitation episode?',
                 html: `<p>${inRosc ? 'The patient currently has ROSC. Choose the outcome to record.' : 'Resuscitation is in progress. Choose the outcome to record.'}</p>${reminders.length ? `<div id="end-reminders" class="mt-3 p-3 bg-amber-50 border-2 border-amber-400 rounded-lg text-amber-900 font-semibold text-left space-y-1">${reminders.map(r => `<p>${esc(r)}</p>`).join('')}</div>` : ''}`,
                 buttons: inRosc ? [
-                    { label: 'ROSC – care handed over', value: 'ROSC', cls: 'bg-green-600 hover:bg-green-700 text-white' },
+                    { label: 'ROSC – care handed over', value: 'ROSC', cls: 'bg-green-700 hover:bg-green-800 text-white' },
                     { label: 'Patient died', value: 'DIED', cls: 'bg-slate-700 hover:bg-slate-800 text-white' },
                     { label: 'Cancel – continue', value: null }
                 ] : [
@@ -2578,6 +2637,8 @@
         const WITNESSED_OPTIONS = ['', 'Witnessed', 'Unwitnessed', 'Not known'];
         const detailsFilled = () => Object.values(state.details || {}).some(v => v && String(v).trim());
         const recordEntries = () => state.log.filter(e => ['drug', 'shock', 'airway', 'intervention'].includes(e.type));
+        const rhythmChecks = () => state.log.filter(e => e.type === 'rhythm' && !e.voided).map(e => `${e.rhythm} (${tPlus(e.t)})`);
+        const noteEntries = () => state.log.filter(e => e.type === 'note');
         const initialRhythm = () => (state.log.find(e => e.type === 'rhythm' && !e.voided) || {}).rhythm || '';
 
         // Active pathways for the record: each action with its time, and the actions not ticked
@@ -2595,6 +2656,10 @@
             const items = [{ label: 'Started', t: state.startTime }];
             state.roscTimes.forEach((t, i) => items.push({ label: state.mode === 'NEO' ? `Stable${i ? ` (${i + 1})` : ''}` : `ROSC${i ? ` (${i + 1})` : ''}`, t }));
             state.rearrestTimes.forEach((t, i) => items.push({ label: `Re-arrest${state.rearrestTimes.length > 1 ? ` (${i + 1})` : ''}`, t }));
+            // First shock and first adrenaline given in this record (doses before arrival have no time and are not shown)
+            const first = (label, test) => { const e = state.log.find(x => !x.voided && test(x)); if (e) items.push({ label, t: e.t }); };
+            first('First shock', x => x.type === 'shock');
+            first('First adrenaline', x => x.type === 'drug' && x.key === 'adrenaline');
             if (state.endTime) items.push({ label: { STOPPED: 'Resuscitation stopped', HANDOVER: 'Handed over (CPR ongoing)', ROSC: 'Handed over (ROSC)', DIED: 'Died' }[state.outcome] || 'Ended', t: state.endTime });
             return items.sort((a, b) => a.t - b.t);
         };
@@ -2611,8 +2676,8 @@
             const fields = DETAIL_FIELDS.map(([key, label, type]) => {
                 const v = state.details[key] || '';
                 const input = type === 'select'
-                    ? `<select data-detail="${key}" class="w-full p-1.5 border border-slate-300 rounded text-sm">${WITNESSED_OPTIONS.map(o => `<option value="${o}" ${o === v ? 'selected' : ''}>${o || '—'}</option>`).join('')}</select>`
-                    : `<input data-detail="${key}" type="${type}" value="${esc(v)}" class="w-full p-1.5 border border-slate-300 rounded text-sm">`;
+                    ? `<select data-detail="${key}" class="w-full p-1.5 min-h-[44px] lg:min-h-0 border border-slate-300 rounded text-sm">${WITNESSED_OPTIONS.map(o => `<option value="${o}" ${o === v ? 'selected' : ''}>${o || '—'}</option>`).join('')}</select>`
+                    : `<input data-detail="${key}" type="${type}" value="${esc(v)}" class="w-full p-1.5 min-h-[44px] lg:min-h-0 border border-slate-300 rounded text-sm">`;
                 return `<label class="text-xs text-slate-500 block">${label}${input}</label>`;
             }).join('');
 
@@ -2621,6 +2686,7 @@
             const circs = circRecord();
             const info = state.mode === 'PAEDS' ? paedsInfoLines() : (state.mode === 'NEO' ? neoInfoLines() : []);
             const entries = recordEntries();
+            const checks = rhythmChecks(), notes = noteEntries();
 
             summaryContent.innerHTML = `
                 <div class="grid grid-cols-2 gap-3">
@@ -2644,10 +2710,12 @@
                     <summary class="font-bold text-slate-700 cursor-pointer">Record details <span class="font-normal text-slate-400 text-xs">(optional – complete after the event; no patient identifiers)</span></summary>
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">${fields}</div>
                 </details>
+                ${checks.length ? section(state.mode === 'NEO' ? 'Heart rate checks' : 'Rhythm checks', `<p id="summary-rhythms" class="text-sm text-slate-600">${esc(checks.join(' → '))}</p>`) : ''}
                 ${entries.length ? section('Drugs, Shocks &amp; Interventions', `<table class="w-full text-sm">${entries.map(row).join('')}</table>${totals ? `<p class="text-xs text-slate-500 mt-2">Totals: ${totals}</p>` : ''}`) : ''}
                 ${info.length ? section(state.mode === 'NEO' ? 'Patient Info (Neonatal)' : 'Patient Info (Paediatric – WETFLAG)', `<div class="text-sm text-slate-600 space-y-1">${info.map(l => `<div>${esc(l)}</div>`).join('')}</div>`) : ''}
                 ${causesTreated.length || causesLikely.length ? section('Reversible Causes', `<div class="text-sm text-slate-600 space-y-1">${causesLikely.length ? `<div><strong>Likely:</strong> ${esc(causesLikely.join(', '))}</div>` : ''}${causesTreated.length ? `<div><strong>Treated:</strong> ${esc(causesTreated.join(', '))}</div>` : ''}</div>`) : ''}
                 ${circs.length ? section('Special Circumstances', `<div id="summary-circs" class="text-sm text-slate-600 space-y-2">${circs.map(c => `<div><p class="font-bold text-slate-700">${esc(c.name)}</p>${c.done.length ? `<p><strong>Done:</strong> ${esc(c.done.join('; '))}</p>` : ''}${c.notDone.length ? `<p><strong>Not ticked:</strong> ${esc(c.notDone.join('; '))}</p>` : ''}</div>`).join('')}</div>`) : ''}
+                ${notes.length ? section('Notes logged during the event', `<table id="summary-notes" class="w-full text-sm">${notes.map(row).join('')}</table>`) : ''}
                 ${state.notes.trim() ? section('Handover / Notes', `<div class="text-sm text-slate-600 whitespace-pre-wrap">${esc(state.notes.trim())}</div>`) : ''}
                 ${section('Full Event Log', `<div class="summary-log bg-slate-50 p-2 rounded border border-slate-200 max-h-64 overflow-y-auto"><table class="w-full text-xs">${state.log.map(row).join('')}</table></div>`)}
             `;
@@ -2676,6 +2744,8 @@
                 L.push('', 'RECORD DETAILS');
                 DETAIL_FIELDS.forEach(([k, label]) => { if (state.details[k]) L.push(`${label}: ${state.details[k]}`); });
             }
+            const checks = rhythmChecks();
+            if (checks.length) L.push('', state.mode === 'NEO' ? 'HEART RATE CHECKS' : 'RHYTHM CHECKS', checks.join(' -> '));
             const entries = recordEntries();
             if (entries.length) {
                 L.push('', 'DRUGS, SHOCKS & INTERVENTIONS');
@@ -2698,6 +2768,8 @@
                     c.notDone.forEach(d => L.push(`  Not ticked: ${d}`));
                 });
             }
+            const notes = noteEntries();
+            if (notes.length) { L.push('', 'NOTES LOGGED DURING THE EVENT'); notes.forEach(e => L.push(line(e))); }
             if (state.notes.trim()) L.push('', 'HANDOVER / NOTES', state.notes.trim());
             L.push('', 'FULL EVENT LOG');
             state.log.forEach(e => L.push(line(e)));
@@ -2780,6 +2852,7 @@
             try { _storage.removeItem(STORAGE_KEY); } catch (e) { /* ignore */ }
             handoverNotes.value = '';
             customInterventionInput.value = '';
+            $('log-note-input').value = '';
             populateReversible();
             renderSpecialCircs();
             closeSummary();
@@ -3023,14 +3096,37 @@
             tick();
         });
 
-        const addCustomNote = () => {
-            const val = customInterventionInput.value.trim();
-            if (!val) return;
+        const addCustomNote = (input = customInterventionInput) => {
+            const val = input.value.trim();
+            if (!val || !state.startTime) return;
             addLog(`Note: ${val}`, { type: 'note' });
-            customInterventionInput.value = '';
+            input.value = '';
+            showToast('Note added to the log');
         };
-        $('add-intervention-btn').addEventListener('click', addCustomNote);
+        $('add-intervention-btn').addEventListener('click', () => addCustomNote());
         customInterventionInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') addCustomNote(); });
+        $('log-note-add').addEventListener('click', () => addCustomNote($('log-note-input')));
+        $('log-note-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') addCustomNote($('log-note-input')); });
+        // One-tap notes (beside the note box, and on the Event Log tab on phones)
+        document.addEventListener('click', (e) => {
+            const chip = e.target.closest('[data-quick-note]');
+            if (!chip || !state.startTime) return;
+            if (!Object.values(QUICK_NOTES).some(l => l.includes(chip.dataset.quickNote))) return;
+            // A double tap on the same chip is one note, not two
+            const last = state.log[state.log.length - 1];
+            if (last && last.type === 'note' && last.message === `Note: ${chip.dataset.quickNote}` && Date.now() - last.t < 1500) return;
+            addLog(`Note: ${chip.dataset.quickNote}`, { type: 'note' });
+            showToast(`Logged: ${chip.dataset.quickNote}`);
+        });
+        // A note logged by mistake is struck through and marked, never deleted
+        logContent.addEventListener('click', (e) => {
+            const b = e.target.closest('[data-void-note]');
+            if (!b) return;
+            const entry = state.log.find(x => String(x.seq) === b.dataset.voidNote && x.type === 'note' && !x.voided);
+            if (!entry) return;
+            entry.voided = true;
+            addLog(`Correction: ${entry.message} – entered in error`, { type: 'correction' });
+        });
 
         handoverNotes.addEventListener('input', () => { state.notes = handoverNotes.value; save(); });
 
@@ -3124,7 +3220,7 @@
             if (src) { src.click(); return; }
             $('left-panel-combined').scrollIntoView({ behavior: 'smooth', block: 'start' });
         });
-        window.addEventListener('resize', () => renderBar());
+        window.addEventListener('resize', () => { renderBar(); renderLog(); });
 
         // Reversible causes
         const populateReversible = () => {
@@ -3286,8 +3382,8 @@
                     <div class="flex items-center justify-between gap-2">
                         <span class="font-black text-lg text-slate-800">${esc(sc.name)}</span>
                         <span class="flex items-center gap-2">
-                            <span class="bg-amber-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-full">ACTIVE</span>
-                            <button type="button" data-circ-off="${sc.id}" class="text-xs font-bold text-slate-600 underline">Switch off</button>
+                            <span class="bg-amber-700 text-white text-[10px] font-bold px-2 py-0.5 rounded-full">ACTIVE</span>
+                            <button type="button" data-circ-off="${sc.id}" class="text-xs font-bold text-slate-600 underline px-2 min-h-[44px] lg:min-h-0">Switch off</button>
                         </span>
                     </div>
                     ${tag}${sc.note && !paeds ? `<p class="text-sm text-amber-900 mt-1">${esc(sc.note)}</p>` : ''}${kgNote}${tempBox}${weightBox}
@@ -3390,7 +3486,7 @@
                 title: 'Start a special circumstance pathway?',
                 message: `${cause} marked as a likely cause. A pathway adds actions to tick off and may change the prompts.`,
                 buttons: [
-                    ...options.map(sc => ({ label: sc.name, value: sc.id, cls: 'bg-amber-500 hover:bg-amber-600 text-white' })),
+                    ...options.map(sc => ({ label: sc.name, value: sc.id, cls: 'bg-amber-400 hover:bg-amber-500 text-slate-900' })),
                     { label: 'No pathway', value: null }
                 ]
             });
@@ -3477,7 +3573,7 @@
                 message: `${MODE_LABEL[pendingRestore.mode]}, started ${formatDate(pendingRestore.startTime)} ${formatClock(pendingRestore.startTime)}, last used ${ago} ago. Is this the same patient?`,
                 buttons: [
                     { label: 'New patient (start screen)', value: 'new', cls: 'bg-slate-800 hover:bg-slate-900 text-white' },
-                    { label: 'Same patient – continue this record', value: 'continue', cls: 'bg-amber-500 hover:bg-amber-600 text-white' }
+                    { label: 'Same patient – continue this record', value: 'continue', cls: 'bg-amber-400 hover:bg-amber-500 text-slate-900' }
                 ]
             }).then(v => { if (v === 'continue' && pendingRestore) restoreSaved(false); });
         } else {

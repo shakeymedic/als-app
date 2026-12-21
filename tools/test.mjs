@@ -1011,6 +1011,57 @@ for (const file of FILES) {
     check(await S(q, () => document.querySelectorAll('details.rosc-sec[open]').length) === 5, 'laptop: post-ROSC care sections are open');
   }
 
+  // --- Review 21 Dec 2026: pinned timer, tablet layout, notes from the log, one-tap notes, fuller record
+  {
+    let q = await fresh({ width: 412, height: 915 });
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-vf-btn'); await q.waitForTimeout(600); await q.click('#deliver-shock-btn');
+    await q.evaluate(() => window.scrollTo(0, 700));
+    check(await S(q, () => Math.round(document.getElementById('timer-container').getBoundingClientRect().top)) === 0, 'phone: the timer stays pinned to the top when the page is scrolled');
+    const tiny = await S(q, () => [...document.querySelectorAll('#left-panel-combined button, #left-panel-combined input, #controls-panel button')].filter(e => e.offsetParent !== null && !e.classList.contains('decrement-btn')).map(e => e.getBoundingClientRect()).filter(b => b.height < 43.5 || b.width < 43.5).length);
+    check(tiny === 0, 'phone: every control in the drugs, notes and controls cards is at least 44 px', String(tiny));
+    await q.click('#log-tab');
+    check(await q.isVisible('#log-note-input') && await q.isVisible('#log-tools [data-quick-note]'), 'phone: the Event Log tab has a note box and one-tap notes');
+    await q.fill('#log-note-input', 'K+ 6.9 on gas'); await q.click('#log-note-add');
+    await q.waitForTimeout(600);
+    await q.click('#log-tools [data-quick-note="Blood gas taken"]');
+    await q.click('#log-tools [data-quick-note="Blood gas taken"]');
+    let ql = await log(q);
+    check(ql.filter(m => m === 'Note: Blood gas taken').length === 1 && ql.includes('Note: K+ 6.9 on gas'), 'notes from the log tab are logged once each', JSON.stringify(ql.slice(-4)));
+    check((await q.locator('#log-list > div').first().innerText()).includes('Blood gas taken'), 'phone: the newest log line is first');
+    await q.waitForTimeout(600);
+    await q.click('#log-list [data-void-note] >> nth=0');
+    check(await S(q, () => state.log.some(e => e.message === 'Note: Blood gas taken' && e.voided) && state.log[state.log.length - 1].type === 'correction'), 'a note logged by mistake is marked entered in error, with a correction line');
+    await q.waitForTimeout(600);
+    await q.click('button[data-drug="adrenaline"]');
+    const rec = await S(q, () => buildRecordText());
+    check(rec.includes('RHYTHM CHECKS\nVF (T+') && rec.includes('NOTES LOGGED DURING THE EVENT') && /First shock/.test(rec) && /First adrenaline/.test(rec), 'record: rhythm checks, logged notes, first shock and first adrenaline', rec.slice(0, 700));
+    await q.click('#view-summary-btn');
+    check(await q.isVisible('#summary-rhythms') && (await text(q, '#summary-notes')).includes('K+ 6.9 on gas') && (await text(q, '#summary-content')).includes('First shock'), 'summary shows rhythm checks, logged notes and first shock');
+    check(q.errs.length === 0, 'no page errors (notes and record)', q.errs.join(' | '));
+
+    q = await fresh({ width: 915, height: 412 });
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
+    await q.evaluate(() => window.scrollTo(0, 500));
+    check(await S(q, () => document.getElementById('timer-container').getBoundingClientRect().top) < 0, 'phone on its side: the timer scrolls with the page (too short to pin)');
+
+    q = await fresh({ width: 1024, height: 690 });
+    await q.click('#start-circs-btn'); await q.click('[data-circ="trauma"]'); await q.click('#guidance-tab');
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
+    const cut = await S(q, () => {
+      const inside = (el, box) => { const a = el.getBoundingClientRect(), b = box.getBoundingClientRect(); return a.right <= b.right + 1 && a.left >= b.left - 1; };
+      const t = document.getElementById('timer-container'), c = document.getElementById('reversible-causes-container');
+      return [document.getElementById('cpr-cycle-timer-small'), document.getElementById('protocol-badge')].filter(e => !inside(e, t)).length
+        + [...c.querySelectorAll('input')].filter(e => !inside(e, c)).length
+        + [...document.querySelectorAll('[data-banner="trauma"] button[data-step]')].filter(b => b.scrollWidth > b.clientWidth + 1).length;
+    });
+    check(cut === 0, 'tablet on its side (1024 px): timer, reversible cause boxes and trauma buttons are not cut off', String(cut));
+    check(await S(q, () => document.documentElement.scrollHeight <= window.innerHeight), 'tablet on its side: no page scrolling');
+    await q.click('#log-tab');
+    check(await q.isHidden('#log-tools') && await q.isVisible('#quick-notes [data-quick-note]'), 'laptop and tablet: one-tap notes sit beside the note box, not in the log');
+    const lidoBadge = await (async () => { const r = await fresh(); await r.click('#start-arrest-btn'); await r.click('#rhythm-vf-btn'); await r.waitForTimeout(600); await r.click('#deliver-shock-btn'); await r.click('button[data-drug="lidocaine"]'); return S(r, () => getComputedStyle(document.querySelector('button[data-drug="lidocaine"] .decrement-btn')).color); })();
+    check(lidoBadge !== 'rgb(255, 255, 255)', 'the lidocaine undo mark is visible (it was white on white)', lidoBadge);
+  }
+
   // --- Mobile: rhythm buttons visible without scrolling
   p = await fresh({ width: 390, height: 844 });
   await p.click('#start-arrest-btn');
