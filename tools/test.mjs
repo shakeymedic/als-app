@@ -342,7 +342,7 @@ for (const file of FILES) {
   await p.fill('#weight-change-input', '1.2'); await p.click('#weight-change-set');
   check((await log(p)).some(m => m.startsWith('Weight corrected: 3.5 kg (assumed – not entered) → 1.2 kg (entered)')), 'NLS: weight correction logged');
   check((await text(p, '#patient-info-display')).includes('24 mcg'), 'NLS: quick reference recalculated (20 mcg/kg)');
-  check((await text(p, '#interventions-buttons-grid')).includes('Adrenaline 0.24ml'), 'NLS: drug buttons recalculated');
+  check((await text(p, '#interventions-buttons-grid')).includes('0.24ml of 1:10,000'), 'NLS: drug buttons recalculated', await text(p, '#interventions-buttons-grid'));
   { const ctxN = p.context(); const pN = await ctxN.newPage(); pN.errs = []; pN.on('pageerror', e => pN.errs.push(e.message)); await pN.goto(url);
     check(await S(pN, () => state.patientWeight) === 1.2, 'NLS: corrected weight survives a page reload'); check(pN.errs.length === 0, 'no page errors (NLS reload)', pN.errs.join(' | ')); await pN.close(); }
   check(p.errs.length === 0, 'no page errors (NLS weight correction)', p.errs.join(' | '));
@@ -556,9 +556,10 @@ for (const file of FILES) {
     await q.click('#special-circs-tab'); await q.click('[data-circ="hyperkalaemia"]');
     const hk = await text(q, '[data-circ="hyperkalaemia"]');
     check(hk.includes('soluble insulin 10 units with glucose 25 g') && hk.includes('Calcium chloride 10% 10 ml') && hk.includes('Sodium bicarbonate 50 mmol'), 'adult hyperkalaemia pathway: RCUK 2025 doses', hk);
-    await q.click('#guidance-tab'); await q.click('button[data-mode="NEO"]'); await q.click('#special-circs-tab');
-    const neo = await text(q, '#special-circs-content');
-    check(neo.includes('Not part of the RCUK newborn life support') && !/\d+ ?(mg|units|mmol|mcg|ml)\b/.test(neo) && await q.locator('#special-circs-content [data-circ]').count() === 0, 'NLS mode: no pathways and no adult or paediatric doses', neo);
+    await q.click('#guidance-tab'); await q.click('button[data-mode="NEO"]');
+    check(await q.isHidden('#special-circs-tab'), 'NLS mode: the Special circumstances tab is hidden');
+    const neo = await S(q, () => document.getElementById('special-circs-content').textContent);
+    check(!/\d+ ?(mg|units|mmol|mcg|ml)\b/.test(neo) && await q.locator('#special-circs-content [data-circ]').count() === 0, 'NLS mode: no pathways and no adult or paediatric doses', neo);
     check(await q.isHidden('#circ-count'), 'NLS mode: no active-pathway count on the tab');
   }
 
@@ -1005,7 +1006,7 @@ for (const file of FILES) {
   {
     const H = 915;
     let q = await fresh({ width: 412, height: H });
-    check(await q.isHidden('#phone-bar') && await q.isVisible('#reset-app-btn'), 'phone start screen: no bar, title row showing');
+    check(await q.isHidden('#phone-bar') && await q.isVisible('#practice-btn') && await q.isHidden('#reset-app-btn'), 'phone start screen: no bar, title row showing with Practice (New Patient appears once a record is open)');
     await q.click('#start-arrest-btn');
     check(await q.isVisible('#bar-rosc') && await q.isHidden('#assess-rosc-btn') && await q.isHidden('#rosc-btn') && await q.isHidden('#reset-app-btn'), 'phone rhythm check: one ROSC button (in the bar) and the title row folded away');
     await q.click('#rhythm-pea-btn');
@@ -1429,7 +1430,7 @@ for (const file of FILES) {
     await q.evaluate(() => { window.__beeps = []; const o = audio.beep.bind(audio); audio.beep = (f, ...r) => { if (f !== 1000) window.__beeps.push(f); return o(f, ...r); }; });
     await q.click('#rhythm-pea-btn'); await q.clock.runFor(700);
     await q.waitForTimeout(400); // the button's colour change is animated
-    check(await S(q, () => getComputedStyle(document.getElementById('end-arrest-btn')).backgroundColor) === WHITE, 'End Arrest is a white button with a red border, unlike the green ROSC button', await S(q, () => getComputedStyle(document.getElementById('end-arrest-btn')).backgroundColor));
+    check(await S(q, () => { const c = document.getElementById('end-arrest-btn').classList; return c.contains('bg-white') && c.contains('border-red-600') && !c.contains('bg-red-600'); }), 'End Arrest is a white button with a red border, unlike the green ROSC button');
     const tC = await S(q, () => getComputedStyle(document.getElementById('cpr-cycle-timer-large')).color);
     check(ratio(tC, WHITE) >= 4.5, 'laptop: the big countdown is 4.5:1 or better on white (was 2.28:1)', ratio(tC, WHITE).toFixed(2));
     const pS = await S(q, () => { const el = [...document.querySelectorAll('#guidance-content li')].find(l => /Give adrenaline/.test(l.textContent)); return el ? parseFloat(getComputedStyle(el).fontSize) : 0; });
@@ -1469,6 +1470,57 @@ for (const file of FILES) {
     q = await fresh();
     await q.keyboard.press('Tab');
     check(await S(q, () => parseFloat(getComputedStyle(document.activeElement).outlineWidth)) >= 3, 'keyboard focus shows a 3 px ring');
+  }
+
+  // --- Committee first-use, child and newborn fixes (December 2026)
+  {
+    // practice mode: nothing is stored, the record says so, and a real record stored earlier is untouched
+    let q = await fresh();
+    await q.click('#start-arrest-btn'); await q.clock.runFor(700); await q.click('#rhythm-pea-btn'); await q.clock.runFor(700);
+    const realStart = await S(q, () => state.startTime);
+    await q.click('#reset-app-btn'); await q.clock.runFor(700); await dialogChoose(q, 'Close record'); await q.clock.runFor(700);
+    const stored0 = await S(q, () => localStorage.getItem('resus-assist-session-v2'));
+    await q.click('#practice-btn'); await q.clock.runFor(700);
+    check(await S(q, () => practice) && await q.isVisible('#practice-line'), 'Practice turns on from the start screen and shows a line that cannot be missed');
+    await q.click('#start-arrest-btn'); await q.clock.runFor(700); await q.click('#rhythm-vf-btn'); await q.clock.runFor(700); await q.click('#deliver-shock-btn'); await q.clock.runFor(3000);
+    check(await S(q, () => localStorage.getItem('resus-assist-session-v2')) === stored0 && await S(q, () => loadArchive().length) === 1, 'practice: nothing is written to the device');
+    check((await S(q, () => buildRecordText())).startsWith('*** PRACTICE – NOT A PATIENT RECORD ***'), 'practice: the record is marked as practice');
+    await q.click('#practice-btn'); await q.clock.runFor(700);
+    check(await S(q, () => !practice && !state.startTime && loadArchive().length === 1 && loadArchive()[0].startTime) === realStart, 'ending practice saves nothing and leaves the earlier real record in place');
+    check(q.errs.length === 0, 'no page errors (practice)', q.errs.join(' | '));
+
+    // child: rescue breaths line on the first check only; one-line reference on a phone; age can be added during the arrest
+    q = await fresh({ width: 412, height: 915 });
+    await q.click('button[data-mode="PAEDS"]'); await q.clock.runFor(700);
+    await q.fill('#input-age', '30'); await q.click('[data-action="calc-age"]'); await q.clock.runFor(700);
+    check((await q.locator('.field-error').allInnerTexts()).join('').includes('between 0 and 18'), 'a value that cannot be used is written under the box, not only in a passing message');
+    await q.fill('#input-age', ''); await q.fill('#input-weight', '18'); await q.click('#start-arrest-btn'); await q.clock.runFor(700);
+    check((await text(q, '#rescue-breaths')).includes('5 initial rescue breaths'), 'child: the first rhythm check reminds about 5 initial rescue breaths');
+    await q.click('#rhythm-pea-btn'); await q.clock.runFor(700);
+    check((await text(q, '#wetflag-strip')).includes('18 kg') && (await text(q, '#wetflag-strip')).includes('72 J'), 'child on a phone: weight and shock energy on one line under the clocks', await text(q, '#wetflag-strip'));
+    await q.click('#wetflag-strip'); await q.clock.runFor(700);
+    check((await text(q, '#app-dialog-body')).includes('Adrenaline: 180 mcg'), 'tapping the line opens the full list of doses');
+    await dialogChoose(q, 'Close'); await q.clock.runFor(121000);
+    check(await q.locator('#rescue-breaths').count() === 0, 'the rescue breaths line is not repeated at later checks');
+    await q.click('#rhythm-pea-btn'); await q.clock.runFor(700);
+    await q.click('#weight-change-open'); await q.clock.runFor(700);
+    await q.fill('#weight-change-age', '5'); await q.locator('#weight-change-set').click(); await q.clock.runFor(700);
+    check(await S(q, () => state.patientAge === 5 && state.patientWeight === 18 && !!state.wetflag.tube), 'child: age can be added during the arrest (tube size appears; the entered weight stays)', JSON.stringify(await S(q, () => [state.patientAge, state.patientWeight, state.wetflag.tube])));
+    check(q.errs.length === 0, 'no page errors (child fixes)', q.errs.join(' | '));
+
+    // newborn wording, fourth choice on a phone, dose on the bar button
+    q = await fresh({ width: 412, height: 915 });
+    await q.click('button[data-mode="NEO"]'); await q.clock.runFor(700); await q.click('#start-arrest-btn'); await q.clock.runFor(700); await q.click('#neo-inflation-btn'); await q.clock.runFor(700);
+    check((await text(q, '#total-label')).toLowerCase() === 'time since start' && (await text(q, '#end-arrest-label')) === 'End resuscitation', 'newborn: "Time since start" and "End resuscitation", not arrest wording');
+    check(await q.isHidden('#special-circs-tab'), 'newborn: no Special circumstances tab');
+    check(await q.isVisible('#assess-rosc-btn'), 'newborn on a phone: the fourth choice (stable) is on the reassess screen too');
+    await q.click('#neo-hr-lt60-btn'); await q.clock.runFor(700);
+    check(/70\s?mcg/.test(await text(q, '#bar-adrenaline')) && (await text(q, '#bar-adrenaline')).includes('0.70 ml'), 'newborn bar: adrenaline shows the dose and the volume', await text(q, '#bar-adrenaline'));
+    check((await S(q, () => buildRecordText())).includes('Duration of resuscitation'), 'newborn record: "Duration of resuscitation"');
+    check(q.errs.length === 0, 'no page errors (newborn fixes)', q.errs.join(' | '));
+
+    q = await fresh();
+    check((await text(q, '#metronome-btn')).includes('Metronome: Off'), 'metronome button says whether it is on or off');
   }
 
   // --- Mobile: rhythm buttons visible without scrolling
