@@ -49,8 +49,8 @@
         #toast { pointer-events: none; }
         #toast button { pointer-events: auto; }
         .timer-overdue { color: #b91c1c !important; }
-        .timer-warn { color: #d97706 !important; }
-        .timer-alert { color: #dc2626 !important; }
+        .timer-warn { color: #92400e !important; }
+        .timer-alert { color: #b91c1c !important; }
 
         /* Phone / tablet: timer sticky at the top, guidance straight after it, everything else below */
         /* Sideways overflow is cut off without turning <body> into a scrolling box: "overflow-x: hidden" on both
@@ -162,6 +162,28 @@
             #left-column, #right-column, #main-panel { overflow-y: auto; }
         }
         .print-only { display: none; }
+        /* Keyboard focus is easy to see */
+        :focus-visible { outline: 3px solid #1d4ed8 !important; outline-offset: 2px; }
+        .mode-btn { position: relative; }
+        .mode-btn.is-on::after { content: "\2713"; position: absolute; top: 1px; right: 6px; font-size: 0.95rem; font-weight: 900; }
+        /* "Reduce motion" set on the device: a steady red frame instead of a flashing one, no pulsing buttons */
+        @media (prefers-reduced-motion: reduce) {
+            #check-flash.count, #check-flash.now { animation: none; box-shadow: inset 0 0 0 16px #dc2626; background-color: rgba(220, 38, 38, 0.1); }
+            .animate-pulse { animation: none !important; }
+        }
+        /* Big wall or trolley screens: everything grows with the screen, so prompts can be read from across the bay */
+        @media (min-width: 1600px) and (min-height: 900px) { html { font-size: 18px; } }
+        @media (min-width: 1900px) and (min-height: 1000px) { html { font-size: 20px; } }
+        /* Laptop with a special circumstance open: the big countdown in the middle gives way to the pathway, so the
+           one in the timer card grows to take its place */
+        @media (min-width: 1024px) {
+            #timer-container.circ-open { padding-top: 0.5rem; padding-bottom: 0.5rem; }
+            #timer-container.circ-open #total-elapsed-time { font-size: 1.25rem; }
+            #timer-container.circ-open #cycle-label { display: none; }
+            #timer-container.circ-open #cycle-reset-btn { min-width: 32px; min-height: 32px; }
+            #timer-container.circ-open #cpr-cycle-timer-small { font-size: 4rem; line-height: 1; letter-spacing: -0.04em; }
+        }
+        @media (min-width: 1024px) and (max-width: 1279px) { #timer-container.circ-open #cpr-cycle-timer-small { font-size: 2.5rem; } }
         /* Phone start screen: fits on one screen with no scrolling. End Arrest can't be used before the
            arrest starts, so the Controls card (and the footer) wait until it does. */
         @media (max-width: 1023px) {
@@ -303,7 +325,8 @@
 
     <!-- Countdown to the rhythm / pulse check (see tick()) -->
     <div id="check-flash" class="no-print" aria-hidden="true"></div>
-    <div id="check-banner" class="hidden no-print" role="status" aria-live="assertive">
+    <div id="sr-announce" class="sr-only" role="status" aria-live="polite"></div>
+    <div id="check-banner" class="hidden no-print" aria-hidden="true">
         <div id="check-banner-box" class="rounded-2xl shadow-2xl px-5 py-2 text-center text-white bg-red-600 ring-4 ring-white">
             <p id="check-banner-title" class="text-2xl lg:text-4xl font-black tracking-tight leading-tight"></p>
             <p id="check-banner-sub" class="text-sm lg:text-lg font-semibold opacity-95"></p>
@@ -389,7 +412,7 @@
 
         <div id="main-panel" class="w-full bg-white p-4 sm:p-5 rounded-xl shadow-lg flex flex-col lg:mx-3">
             <div class="border-b border-slate-200 mb-3 flex flex-wrap justify-between items-center gap-2 shrink-0">
-                <nav id="main-tabs" class="-mb-px flex space-x-4 sm:space-x-6 overflow-x-auto">
+                <nav id="main-tabs" role="tablist" aria-label="Sections" class="-mb-px flex space-x-4 sm:space-x-6 overflow-x-auto">
                     <button id="guidance-tab" class="whitespace-nowrap py-2 px-1 border-b-2 font-medium text-base sm:text-lg border-blue-500 text-blue-600">
                         Guidance
                     </button>
@@ -1145,7 +1168,8 @@
                     // Skip the beats that were missed rather than playing them all at once.
                     if (this.next < c.currentTime) this.next = c.currentTime + 0.05;
                     while (this.next < c.currentTime + 0.15) {
-                        audio.beep(1000, 0.03, this.next, 0.3);
+                        // Quieter under the last 10 seconds of the countdown, so the spoken numbers are heard
+                        audio.beep(1000, 0.03, this.next, state.isCprInProgress && state.cycleEndsAt && state.cycleEndsAt - Date.now() <= 10000 ? 0.1 : 0.3);
                         this.next += 60 / this.bpm;
                     }
                 }, 25);
@@ -1602,7 +1626,7 @@
                     if (!hasAdvancedAirway()) li('', 'Consider SGA or tracheal intubation');
                     if (state.neoCprCycles >= 2) {
                         li('text-purple-700 font-semibold', 'HR < 60: vascular access (UVC / IO) and drugs');
-                        if (adr.due) li('text-purple-700 font-black text-2xl', `Give adrenaline ${adrenalineDoseText()}${adr.count ? ' – repeat dose due' : ''}`);
+                        if (adr.due) li('text-purple-700 font-black text-2xl lg:text-[1.75rem]', `Give adrenaline ${adrenalineDoseText()}${adr.count ? ' – repeat dose due' : ''}`);
                         li('', `Check blood glucose (give glucose only if low). Consider volume ${neoDoses(neoWeight()).fluids} ml (10 ml/kg); pneumothorax, hypovolaemia, congenital abnormality`);
                     }
                 }
@@ -1611,7 +1635,7 @@
                     ? 'Hypothermia &lt; 30 °C: single adrenaline dose given – no further doses until &gt; 30 °C'
                     : 'Hypothermia < 30 °C: withhold adrenaline until > 30 °C');
                 else if (adr.due && traumaAdult()) li('text-purple-700 font-semibold text-base', `Adrenaline ${adrenalineDoseText()} due (${adr.reason}) – traumatic arrest: reversible causes first${givenBtn('adrenaline', 'bg-purple-600 hover:bg-purple-700')}`);
-                else if (adr.due) li('text-purple-700 font-black text-2xl', `Give adrenaline ${adrenalineDoseText()} <span class="font-semibold text-lg">(${adr.reason}${adrMod() === 'last' ? '; local anaesthetic toxicity: lower dose' : (adrMod() === 'cs' ? '; after cardiac surgery' : '')})</span>${givenBtn('adrenaline', 'bg-purple-600 hover:bg-purple-700')}`);
+                else if (adr.due) li('text-purple-700 font-black text-2xl lg:text-[1.75rem]', `Give adrenaline ${adrenalineDoseText()} <span class="font-semibold text-lg">(${adr.reason}${adrMod() === 'last' ? '; local anaesthetic toxicity: lower dose' : (adrMod() === 'cs' ? '; after cardiac surgery' : '')})</span>${givenBtn('adrenaline', 'bg-purple-600 hover:bg-purple-700')}`);
 
                 if (state.currentRhythm === 'SHOCKABLE') {
                     const paedsAmio = state.wetflag ? `${state.wetflag.amiodarone} mg` : '5 mg/kg (max 300 mg)';
@@ -1626,9 +1650,9 @@
                     const amio2Due = paedsAmio8 ? (now - amioT) / 1000 >= 480 : state.shocksDelivered >= 5;
                     if (paedsNoAmio) {
                         if (state.shocksDelivered >= 3) li('text-sky-700 font-bold', 'Hypothermia &lt; 30 °C: no amiodarone until &gt; 30 °C');
-                    } else if (state.shocksDelivered >= 3 && antiArrCount() === 0) li('text-orange-600 font-black text-2xl', `Give amiodarone ${state.mode === 'ADULT' ? '300 mg' : paedsAmio}${hypoSev ? ' <span class="font-semibold text-lg">(loading dose; no further doses until &gt; 30 °C)</span>' : ''}${givenBtn('amiodarone', 'bg-orange-700 hover:bg-orange-800')}<span class="block font-normal text-xs text-slate-500">(alternative: lidocaine ${state.mode === 'ADULT' ? '100 mg' : (state.wetflag ? `${paedsLido(state.wetflag)} mg` : '1 mg/kg')} by local decision)</span>`);
-                    else if (!hypoSev && state.mode === 'ADULT' && amio2Due && antiArrCount() === 1 && state.counts.lidocaine === 1) li('text-orange-600 font-black text-2xl', `Give lidocaine 50 mg <span class="font-semibold text-lg">(2nd dose)</span>${givenBtn('lidocaine', 'bg-orange-700 hover:bg-orange-800')}`);
-                    else if (!hypoSev && amio2Due && state.counts.amiodarone === 1 && antiArrCount() === 1) li('text-orange-600 font-black text-2xl', `Give amiodarone ${state.mode === 'ADULT' ? '150 mg' : (state.wetflag ? `${paedsAmio2(state.wetflag)} mg` : '5 mg/kg (max 150 mg)') + ' (2nd dose)'}${paedsAmio8 ? ' <span class="font-semibold text-lg">(hypothermia 30–35 °C: 8 min after 1st dose)</span>' : ''}${givenBtn('amiodarone', 'bg-orange-700 hover:bg-orange-800')}`);
+                    } else if (state.shocksDelivered >= 3 && antiArrCount() === 0) li('text-orange-700 font-black text-2xl lg:text-[1.75rem]', `Give amiodarone ${state.mode === 'ADULT' ? '300 mg' : paedsAmio}${hypoSev ? ' <span class="font-semibold text-lg">(loading dose; no further doses until &gt; 30 °C)</span>' : ''}${givenBtn('amiodarone', 'bg-orange-700 hover:bg-orange-800')}<span class="block font-normal text-xs text-slate-500">(alternative: lidocaine ${state.mode === 'ADULT' ? '100 mg' : (state.wetflag ? `${paedsLido(state.wetflag)} mg` : '1 mg/kg')} by local decision)</span>`);
+                    else if (!hypoSev && state.mode === 'ADULT' && amio2Due && antiArrCount() === 1 && state.counts.lidocaine === 1) li('text-orange-700 font-black text-2xl lg:text-[1.75rem]', `Give lidocaine 50 mg <span class="font-semibold text-lg">(2nd dose)</span>${givenBtn('lidocaine', 'bg-orange-700 hover:bg-orange-800')}`);
+                    else if (!hypoSev && amio2Due && state.counts.amiodarone === 1 && antiArrCount() === 1) li('text-orange-700 font-black text-2xl lg:text-[1.75rem]', `Give amiodarone ${state.mode === 'ADULT' ? '150 mg' : (state.wetflag ? `${paedsAmio2(state.wetflag)} mg` : '5 mg/kg (max 150 mg)') + ' (2nd dose)'}${paedsAmio8 ? ' <span class="font-semibold text-lg">(hypothermia 30–35 °C: 8 min after 1st dose)</span>' : ''}${givenBtn('amiodarone', 'bg-orange-700 hover:bg-orange-800')}`);
                 }
                 if (state.mode === 'ADULT' && state.currentRhythm === 'SHOCKABLE' && state.shocksDelivered >= 3) {
                     li('text-blue-600 font-semibold', 'Consider changing pad position (e.g. anterior–posterior)');
@@ -1899,13 +1923,13 @@
                             </details>` : ''}
                             <h2 class="text-xl lg:text-2xl font-bold text-slate-700 mb-3 lg:mb-6">Select Protocol</h2>
                             <div class="grid grid-cols-3 gap-2 lg:gap-4 mb-4 lg:mb-6">
-                                <button data-action="protocol" data-mode="ADULT" class="${mode === 'ADULT' ? 'ring-4 ring-blue-500 font-bold bg-blue-700' : 'opacity-70 hover:opacity-100 bg-blue-600'} text-white px-2 py-3 lg:p-4 rounded-xl shadow-lg transition-all">
+                                <button data-action="protocol" data-mode="ADULT" aria-pressed="${mode === 'ADULT'}" class="mode-btn ${mode === 'ADULT' ? 'is-on ring-4 ring-blue-400 font-bold bg-blue-800' : 'font-semibold bg-blue-700 hover:bg-blue-800'} text-white px-2 py-3 lg:p-4 rounded-xl shadow-lg transition-all">
                                     <div class="text-base lg:text-lg leading-tight">Adult ALS</div>
                                 </button>
-                                <button data-action="protocol" data-mode="PAEDS" class="${mode === 'PAEDS' ? 'ring-4 ring-teal-500 font-bold bg-teal-700' : 'opacity-70 hover:opacity-100 bg-teal-600'} text-white px-2 py-3 lg:p-4 rounded-xl shadow-lg transition-all">
+                                <button data-action="protocol" data-mode="PAEDS" aria-pressed="${mode === 'PAEDS'}" class="mode-btn ${mode === 'PAEDS' ? 'is-on ring-4 ring-teal-400 font-bold bg-teal-800' : 'font-semibold bg-teal-700 hover:bg-teal-800'} text-white px-2 py-3 lg:p-4 rounded-xl shadow-lg transition-all">
                                     <div class="text-base lg:text-lg leading-tight">Paediatric PLS</div>
                                 </button>
-                                <button data-action="protocol" data-mode="NEO" class="${mode === 'NEO' ? 'ring-4 ring-pink-500 font-bold bg-pink-700' : 'opacity-70 hover:opacity-100 bg-pink-600'} text-white px-2 py-3 lg:p-4 rounded-xl shadow-lg transition-all">
+                                <button data-action="protocol" data-mode="NEO" aria-pressed="${mode === 'NEO'}" class="mode-btn ${mode === 'NEO' ? 'is-on ring-4 ring-pink-400 font-bold bg-pink-800' : 'font-semibold bg-pink-700 hover:bg-pink-800'} text-white px-2 py-3 lg:p-4 rounded-xl shadow-lg transition-all">
                                     <div class="text-base lg:text-lg leading-tight">Neonatal NLS</div>
                                 </button>
                             </div>
@@ -2007,7 +2031,7 @@
                     if (mode === 'NEO') {
                         content = `
                             <div class="text-center">
-                                <h2 class="text-2xl font-bold text-yellow-500 flex items-center justify-center mb-2"><i data-lucide="alert-triangle" class="mr-2"></i>Reassess</h2>
+                                <h2 class="text-2xl font-bold text-slate-800 flex items-center justify-center mb-2"><i data-lucide="alert-triangle" class="mr-2 text-amber-500"></i>Reassess</h2>
                                 <p class="text-slate-600 mb-6">Heart rate and chest movement</p>
                                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                                     <button id="neo-hr-lt60-btn" data-action="neo-cpr" class="bg-red-600 hover:bg-red-700 text-white font-bold py-6 px-4 rounded-lg text-lg shadow-md">
@@ -2030,7 +2054,7 @@
                         const hypoNoShock = hypoSevere() && state.shocksDelivered >= 3;
                         content = `
                             <div class="text-center">
-                                <h2 class="text-2xl font-bold text-yellow-500 flex items-center justify-center mb-6"><i data-lucide="alert-triangle" class="mr-2"></i>Assess Rhythm</h2>
+                                <h2 class="text-2xl font-bold text-slate-800 flex items-center justify-center mb-6"><i data-lucide="alert-triangle" class="mr-2 text-amber-500"></i>Assess Rhythm</h2>
                                 ${hypoNoShock ? '<p class="mb-4 p-3 bg-sky-50 border-4 border-sky-400 rounded-xl text-sky-900 text-xl font-bold">Hypothermia &lt; 30 °C: 3 shocks given – delay further shocks until &gt; 30 °C</p>' : ''}
                                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                                     <div class="rounded-xl border-2 border-red-300 bg-red-50 p-3">
@@ -2063,7 +2087,7 @@
                         energyHtml = `
                             <p class="text-xl text-slate-600 mb-3">Energy: <strong>at least 150 J biphasic (pulsed biphasic 130–150 J); escalate if the device allows</strong><span class="block text-base">Device settings unknown: use the highest energy</span></p>
                             <div class="energy-row flex flex-wrap items-center justify-center gap-2 mb-6 text-sm">
-                                <span class="text-slate-400">Record energy (optional):</span>
+                                <span class="text-slate-600">Record energy (optional):</span>
                                 ${[150, 200, 360].map(j => `<button data-action="energy" data-energy="${j}" class="px-4 py-1 min-h-[44px] lg:min-h-0 rounded-full border ${state.shockEnergy === j ? 'bg-red-600 text-white border-red-600' : 'bg-white text-slate-600 border-slate-300'}">${j} J</button>`).join('')}
                             </div>`;
                     } else {
@@ -2123,7 +2147,7 @@
                         <div class="text-center flex flex-col h-full justify-between">
                             <div>
                                 <p class="text-xl font-semibold text-slate-600">${mode === 'NEO' ? (state.neoPhase === 'VENT' ? 'Ventilation' : 'Compressions in Progress') : 'CPR in Progress'}</p>
-                                <p id="cpr-cycle-timer-large" class="${mode !== 'NEO' && activeCircs().length ? 'text-6xl sm:text-7xl my-1 lg:hidden' : 'text-8xl sm:text-9xl my-6'} font-mono font-bold text-green-500">${formatTime(remaining)}</p>
+                                <p id="cpr-cycle-timer-large" class="${mode !== 'NEO' && activeCircs().length ? 'text-6xl sm:text-7xl my-1 lg:hidden' : 'text-8xl sm:text-9xl my-6'} font-mono font-bold text-green-700">${formatTime(remaining)}</p>
                                 <p class="text-2xl font-bold ${airway || mode === 'NEO' ? 'text-blue-600' : 'text-slate-600'}">${cprText}</p>
                                 ${subText ? `<p class="text-base text-slate-600 mt-1">${subText}</p>` : ''}
                                 <div id="considerations">${lastConsiderations}</div>
@@ -2322,11 +2346,11 @@
 
             if (state.isArrestActive) {
                 endArrestBtn.classList.remove('bg-slate-400', 'text-slate-700', 'cursor-not-allowed');
-                endArrestBtn.classList.add('bg-red-600', 'hover:bg-red-700', 'text-white');
+                endArrestBtn.classList.add('bg-white', 'hover:bg-red-50', 'text-red-700', 'border-2', 'border-red-600');
                 endArrestBtn.disabled = false;
             } else {
                 endArrestBtn.classList.add('bg-slate-400', 'text-slate-700', 'cursor-not-allowed');
-                endArrestBtn.classList.remove('bg-red-600', 'hover:bg-red-700', 'text-white');
+                endArrestBtn.classList.remove('bg-white', 'hover:bg-red-50', 'text-red-700', 'border-2', 'border-red-600');
                 endArrestBtn.disabled = true;
             }
 
@@ -2352,11 +2376,15 @@
 
         const checkName = () => state.mode === 'NEO' ? 'Heart rate check' : 'Rhythm / pulse check';
 
+        let announcedPhase = null;
         const setCheckAlert = (phase, rem = 0) => {
             const key = phase ? `${phase}:${rem}:${state.mode}` : '';
             if (key === alertShown) return;
             alertShown = key;
             const flash = $('check-flash'), banner = $('check-banner'), box = $('check-banner-box');
+            // Screen readers hear each stage once (not every second of the countdown)
+            if (phase && phase !== announcedPhase && phase !== 'count') $('sr-announce').textContent = phase === 'warn' ? `${checkName()} soon` : (state.mode === 'NEO' ? 'Check heart rate now' : 'Check rhythm now');
+            announcedPhase = phase;
             flash.className = 'no-print' + (phase ? ' ' + phase : '');
             // 'wait': a timed check is still unanswered. The timer card stays red; the banner and the flash have gone.
             banner.classList.toggle('hidden', !phase || phase === 'wait');
@@ -2398,9 +2426,11 @@
                 return;
             }
             if (rem <= countSecs()) {
-                audio.beep(rem <= 3 ? 1320 : 990, 0.12, null, 0.4);
+                // A second that is spoken has no beep on top of it, and the beeps sit well above the metronome's 1,000 Hz click
+                const spoken = rem === 10 || rem <= (state.mode === 'NEO' ? 3 : 5); // NLS: "4" would cut off the 5-second prompt
+                if (!(spoken && voice.ok && !soundHealth.speechFailed)) audio.beep(rem <= 3 ? 1760 : 1480, 0.12, null, 0.4);
                 if (rem === 10) buzz(200); // phones on silent still get a cue
-                if (rem === 10 || rem <= (state.mode === 'NEO' ? 3 : 5)) voice.say(String(rem)); // NLS: "4" would cut off the 5-second prompt
+                if (spoken) voice.say(String(rem));
             }
         };
 
@@ -2493,6 +2523,8 @@
             timerSubline.classList.toggle('bg-purple-600', adrLoud);
             timerSubline.classList.toggle('text-white', adrLoud);
             timerSubline.classList.toggle('text-xl', adrLoud);
+            timerSubline.classList.toggle('lg:text-2xl', adrLoud);
+            timerContainer.classList.toggle('circ-open', state.mode !== 'NEO' && state.isCprInProgress && activeCircs().length > 0);
             timerSubline.classList.toggle('text-slate-600', !adrLoud);
 
             if (state.currentStep === 'PERFORMING_CPR') {
@@ -3658,6 +3690,7 @@
             });
             activeTab.classList.add('border-blue-500', 'text-blue-600');
             activeTab.classList.remove('border-transparent', 'text-slate-500');
+            [guidanceTab, logTab, specialCircsTab].forEach(t => { t.setAttribute('role', 'tab'); t.setAttribute('aria-selected', String(t === activeTab)); });
 
             logContent.classList.toggle('hidden', activeTab !== logTab);
             specialCircsContent.classList.toggle('hidden', activeTab !== specialCircsTab);
@@ -3678,7 +3711,7 @@
                 <p class="font-bold text-indigo-900 text-sm mb-1">Reversible causes <span class="font-normal">– tap: likely, tap again: treated</span></p>
                 <div class="grid grid-cols-2 gap-1.5">${reversibleCauses.map(item => {
                     const t = state.reversiblesTreated[item.name], l = state.reversiblesLikely[item.name];
-                    const cls = t ? 'bg-green-600 text-white border-green-700' : (l ? 'bg-red-100 text-red-900 border-red-500' : 'bg-white text-slate-700 border-slate-300');
+                    const cls = t ? 'bg-green-700 text-white border-green-800' : (l ? 'bg-red-100 text-red-900 border-red-500' : 'bg-white text-slate-700 border-slate-300');
                     return `<button type="button" data-chip-cause="${esc(item.name)}" class="${cls} border-2 rounded-lg px-2 min-h-[44px] text-sm font-semibold leading-tight text-left">${t ? '✓ ' : (l ? '? ' : '')}${esc(item.name)}${t ? ' <span class="font-normal text-xs">treated</span>' : (l ? ' <span class="font-normal text-xs">likely</span>' : '')}</button>`;
                 }).join('')}</div>
             </div>`;
@@ -3748,7 +3781,7 @@
                 cols++;
                 const n = state.counts[drug] || 0;
                 const label = src ? src.querySelector('span').textContent.trim() : drug[0].toUpperCase() + drug.slice(1);
-                b.innerHTML = `<span>${esc(label)}</span>${needsWeight ? '<span class="text-[11px] font-medium">enter weight</span>' : ''}${n ? `<span class="absolute -top-1.5 -right-1 bg-white text-slate-800 text-xs font-bold px-1.5 rounded-full shadow border border-slate-300">${n}</span>` : ''}`;
+                b.innerHTML = `<span>${esc(label)}</span>${needsWeight ? '<span class="text-sm font-semibold underline">enter weight</span>' : ''}${n ? `<span class="absolute -top-1.5 -right-1 bg-white text-slate-800 text-xs font-bold px-1.5 rounded-full shadow border border-slate-300">${n}</span>` : ''}`;
                 b.classList.toggle('opacity-50', !!src && src.className.includes('opacity-50'));
             });
             $('bar-rosc').textContent = state.mode === 'NEO' ? 'Stable (HR > 100)' : 'ROSC';

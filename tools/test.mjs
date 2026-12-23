@@ -1413,6 +1413,64 @@ for (const file of FILES) {
     await tctx.close();
   }
 
+  // --- Committee visibility and accessibility fixes (December 2026)
+  {
+    const lum = c => { const v = c.match(/\d+/g).slice(0, 3).map(Number).map(x => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+    const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+    const WHITE = 'rgb(255, 255, 255)';
+    let q = await fresh({ width: 1366, height: 768 });
+    check(await S(q, () => [...document.querySelectorAll('.mode-btn')].every(b => getComputedStyle(b).opacity === '1') && document.querySelectorAll('.mode-btn[aria-pressed="true"]').length === 1), 'start screen: the three mode buttons are all full strength, and one is marked as chosen');
+    const modeC = await S(q, () => [...document.querySelectorAll('.mode-btn')].map(b => getComputedStyle(b).backgroundColor));
+    check(modeC.every(c => ratio(c, WHITE) >= 4.5), 'mode buttons: white text at 4.5:1 or better on all three', modeC.map(c => ratio(c, WHITE).toFixed(2)).join(', '));
+    await q.click('#start-arrest-btn'); await q.clock.runFor(700);
+    const hC = await S(q, () => getComputedStyle(document.querySelector('#guidance-content h2')).color);
+    check(ratio(hC, WHITE) >= 7, '"Assess Rhythm" heading is dark text (was yellow on white)', ratio(hC, WHITE).toFixed(2));
+    check(await S(q, () => document.getElementById('guidance-tab').getAttribute('aria-selected') === 'true' && document.getElementById('log-tab').getAttribute('role') === 'tab' && document.getElementById('main-tabs').getAttribute('role') === 'tablist'), 'tabs are announced as tabs, with the selected one marked');
+    await q.evaluate(() => { window.__beeps = []; const o = audio.beep.bind(audio); audio.beep = (f, ...r) => { if (f !== 1000) window.__beeps.push(f); return o(f, ...r); }; });
+    await q.click('#rhythm-pea-btn'); await q.clock.runFor(700);
+    await q.waitForTimeout(400); // the button's colour change is animated
+    check(await S(q, () => getComputedStyle(document.getElementById('end-arrest-btn')).backgroundColor) === WHITE, 'End Arrest is a white button with a red border, unlike the green ROSC button', await S(q, () => getComputedStyle(document.getElementById('end-arrest-btn')).backgroundColor));
+    const tC = await S(q, () => getComputedStyle(document.getElementById('cpr-cycle-timer-large')).color);
+    check(ratio(tC, WHITE) >= 4.5, 'laptop: the big countdown is 4.5:1 or better on white (was 2.28:1)', ratio(tC, WHITE).toFixed(2));
+    const pS = await S(q, () => { const el = [...document.querySelectorAll('#guidance-content li')].find(l => /Give adrenaline/.test(l.textContent)); return el ? parseFloat(getComputedStyle(el).fontSize) : 0; });
+    check(pS >= 28, 'laptop: "Give adrenaline" is at least 28 px', String(pS));
+    check(await S(q, () => document.documentElement.scrollHeight <= innerHeight), '1366×768: CPR screen still fits with the larger prompt');
+    await q.clock.runFor(110000);
+    check(await S(q, () => document.getElementById('check-banner').getAttribute('aria-hidden') === 'true' && /soon/.test(document.getElementById('sr-announce').textContent)), 'screen reader: the countdown is announced once ("soon"), not every second');
+    await q.clock.runFor(9500);
+    const beeps = (await S(q, () => window.__beeps)).filter(f => f === 1480 || f === 1760 || f === 990 || f === 1320);
+    check(await S(q, () => voice.ok) ? beeps.length === 4 && beeps.every(f => f === 1480) : beeps.length >= 9 && beeps.every(f => f >= 1400), 'countdown: no beep on top of a spoken second, and beeps are pitched clear of the metronome', JSON.stringify(beeps));
+    await q.clock.runFor(1500);
+    check(await S(q, () => document.getElementById('sr-announce').textContent) === 'Check rhythm now', 'screen reader: "Check rhythm now" is announced');
+    check(q.errs.length === 0, 'no page errors (visibility)', q.errs.join(' | '));
+
+    // pathway open on a laptop: the countdown in the timer card grows to 64 px
+    q = await fresh({ width: 1366, height: 768 });
+    await q.click('#start-arrest-btn'); await q.clock.runFor(700);
+    await q.evaluate(() => { state.specialCircs.anaphylaxis = true; });
+    await q.click('#rhythm-pea-btn'); await q.clock.runFor(700);
+    const ts = await S(q, () => ({ open: activeCircs().length, size: parseFloat(getComputedStyle(document.getElementById('cpr-cycle-timer-small')).fontSize), fit: document.documentElement.scrollHeight <= innerHeight, r: document.getElementById('cpr-cycle-timer-small').getBoundingClientRect().right, c: document.getElementById('timer-container').getBoundingClientRect().right }));
+    check(ts.open === 1 && ts.size >= 64 && ts.fit && ts.r <= ts.c, 'laptop with a pathway open: the timer card countdown is 64 px, inside its card, and the page still fits', JSON.stringify(ts));
+
+    // big screen: everything scales up
+    q = await fresh({ width: 1920, height: 1080 });
+    await q.click('#start-arrest-btn'); await q.clock.runFor(700); await q.click('#rhythm-pea-btn'); await q.clock.runFor(700);
+    const big = await S(q, () => ({ root: parseFloat(getComputedStyle(document.documentElement).fontSize), fit: document.documentElement.scrollHeight <= innerHeight, prompt: parseFloat(getComputedStyle([...document.querySelectorAll('#guidance-content li')].find(l => /Give adrenaline/.test(l.textContent))).fontSize) }));
+    check(big.root === 20 && big.fit && big.prompt >= 35, '1920×1080: text scales up (adrenaline prompt 35 px) and the page still fits', JSON.stringify(big));
+
+    // reduce motion: steady frame
+    const rctx = await browser.newContext({ viewport: { width: 412, height: 915 }, reducedMotion: 'reduce' });
+    const rp = await rctx.newPage(); rp.setDefaultTimeout(5000); await rp.clock.install(); await rp.goto(url);
+    await rp.click('#start-arrest-btn'); await rp.clock.runFor(700); await rp.click('#rhythm-pea-btn'); await rp.clock.runFor(115000);
+    check(await rp.evaluate(() => { const f = document.getElementById('check-flash'); return f.className.includes('count') && getComputedStyle(f).animationName === 'none'; }), '"reduce motion": the countdown frame is steady, not flashing');
+    await rctx.close();
+
+    // keyboard focus ring
+    q = await fresh();
+    await q.keyboard.press('Tab');
+    check(await S(q, () => parseFloat(getComputedStyle(document.activeElement).outlineWidth)) >= 3, 'keyboard focus shows a 3 px ring');
+  }
+
   // --- Mobile: rhythm buttons visible without scrolling
   p = await fresh({ width: 390, height: 844 });
   await p.click('#start-arrest-btn');
