@@ -97,6 +97,8 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         // The countdown beeps and metronome start from timers, not straight from a tap
         settings.mediaPlaybackRequiresUserGesture = false
         settings.userAgentString = "${settings.userAgentString} ResusAssistApp/${BuildConfig.VERSION_NAME}"
+        // Very large system text broke the bottom bar and the countdown; text may grow to 115% and no further
+        settings.textZoom = minOf(settings.textZoom, 115)
         // Only the bundled pages are ever shown in this WebView (every other link opens outside the app)
         addJavascriptInterface(Bridge(), "ResusAndroid")
         webViewClient = Client()

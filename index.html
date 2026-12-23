@@ -96,6 +96,7 @@
         @media (max-width: 1023px) {
             body.has-bar { padding-bottom: 84px; }
             body.has-bar > header { display: none; }
+            body.has-bar.post-rosc > header { display: flex; }
             body.has-bar #rosc-btn, body.has-bar #assess-rosc-btn { display: none !important; }
             body.has-bar #cpr-cycle-timer-large { display: none !important; }
             body.has-bar #cpr-cycle-timer-small { font-size: 3rem; line-height: 1; }
@@ -103,11 +104,56 @@
             #reversible-causes-container { display: none !important; }
             #left-panel-combined { scroll-margin-top: 170px; }
             /* After ROSC the controls (Re-arrest, End Arrest) come straight under the timer */
-            body.post-rosc #controls-panel { order: 2; }
-            body.post-rosc #main-panel { order: 3; }
+            /* After ROSC, Re-arrest and End are in the bottom bar (well apart), not stacked in the top third */
+            body.post-rosc #rearrest-btn, body.post-rosc #end-arrest-btn { display: none !important; }
             #settings-row.moved { justify-content: center; margin-top: 12px; }
         }
-        @media (min-width: 1024px) { #phone-bar { display: none !important; } }
+        @media (max-width: 1023px) {
+            /* The timer card keeps one height during an arrest: the line under the clocks is always there (empty when
+               there is nothing to say), so buttons below it do not jump when "ADRENALINE DUE" comes and goes */
+            body.has-bar #timer-subline { display: flex !important; align-items: center; justify-content: center; min-height: 2.5rem; margin-top: 4px; line-height: 1.15; }
+            body.has-bar #timer-subline.hidden { visibility: hidden; }
+            /* The countdown message sits in the timer card's top row; the banner that covered the tabs is not used */
+            body.has-bar #check-banner { display: none !important; }
+            #undo-btn.in-timer-row { margin: 0 4px; max-width: 34vw; order: 0; }
+            #undo-btn.in-timer-row #undo-label { white-space: normal; line-height: 1.1; text-align: left; }
+            /* "More drugs & airway" is a sheet over the guidance, not a trip down the page */
+            body.sheet-open #left-panel-combined { display: block !important; position: fixed; left: 0; right: 0; bottom: var(--bar-h, 84px); z-index: 88; margin: 0 !important;
+                max-height: calc(100dvh - var(--bar-h, 84px) - 96px); overflow-y: auto; border-radius: 16px 16px 0 0; box-shadow: 0 -12px 32px rgba(15, 23, 42, 0.35); border-top: 3px solid #94a3b8; }
+            body.sheet-open #sheet-backdrop { display: block; }
+            body.sheet-open #sheet-head { display: flex; }
+            body.sheet-open #notes-container { display: none; }
+            /* Bar labels may wrap rather than overflow (narrow phones, larger system text) */
+            #phone-bar button { overflow-wrap: break-word; }
+            /* While a note is being typed the bar is out of the way of the keyboard */
+            body.typing #phone-bar { display: none !important; }
+            body.typing.has-bar { padding-bottom: 0; }
+        }
+        @media (max-width: 379px) { #phone-bar #bar-rearrest { font-size: 1rem; } }
+        @media (max-width: 379px) { #phone-bar button:not(#bar-rearrest) { font-size: 0.72rem; padding-left: 2px; padding-right: 2px; } #phone-bar-grid { gap: 0.3rem; } }
+        #sheet-backdrop { display: none; position: fixed; inset: 0; z-index: 87; background: rgba(15, 23, 42, 0.35); }
+        #sheet-head { display: none; }
+        /* Short phones (about 640 px tall or less): the shock button comes first, the energy text after it */
+        @media (max-width: 1023px) and (max-height: 700px) {
+            #shock-screen { padding-top: 0.25rem; }
+            #shock-screen > h2 { order: 1; font-size: 1.5rem; margin-bottom: 0.35rem; }
+            #shock-screen > #deliver-shock-btn { order: 2; padding-top: 1.1rem; padding-bottom: 1.1rem; }
+            #shock-screen > * { order: 4; }
+            #shock-screen > .shock-energy { order: 3; margin-top: 0.6rem; }
+            #shock-screen > .shock-energy p { font-size: 1rem; margin-bottom: 0.4rem; }
+            #shock-screen > .shock-energy .energy-row { margin-bottom: 0.4rem; }
+        }
+        /* A phone on its side: timer pinned in a left column, guidance and the rest on the right */
+        @media (min-width: 600px) and (max-width: 1023px) and (max-height: 560px) {
+            #app-container { display: grid !important; grid-template-columns: minmax(200px, 32%) minmax(0, 1fr); align-items: start; }
+            #app-container > div, #left-column > div, #right-column > div { grid-column: 2; }
+            #timer-container { grid-column: 1 !important; grid-row: 1 / span 12; position: sticky !important; top: 8px; align-self: start; }
+            body.has-bar #cpr-cycle-timer-small { font-size: 2.25rem; }
+            #timer-row { flex-wrap: wrap; }
+            #undo-slot { order: 3; flex-basis: 100%; margin-top: 4px; }
+            #undo-btn.in-timer-row { max-width: 100%; }
+        }
+        @media (min-width: 1024px) { #phone-bar { display: none !important; } #sheet-backdrop { display: none !important; } }
         /* Phone start screen: fits on one screen with no scrolling. End Arrest can't be used before the
            arrest starts, so the Controls card (and the footer) wait until it does. */
         @media (max-width: 1023px) {
@@ -234,8 +280,12 @@
             <button id="bar-amiodarone" type="button" data-bar="amiodarone" class="relative bg-orange-700 text-white font-bold rounded-lg min-h-[56px] px-1 text-sm leading-tight flex flex-col items-center justify-center"></button>
             <button id="bar-rosc" type="button" data-bar="rosc" class="bg-green-700 text-white font-bold rounded-lg min-h-[56px] px-1 text-sm leading-tight"></button>
             <button id="bar-more" type="button" data-bar="more" class="bg-slate-200 text-slate-800 font-bold rounded-lg min-h-[56px] px-1 text-sm leading-tight border border-slate-300">More drugs &amp; airway</button>
+            <button id="bar-rearrest" type="button" data-bar="rearrest" class="hidden col-span-2 bg-orange-700 text-white font-bold rounded-lg min-h-[56px] px-1 text-base leading-tight">Re-arrest</button>
+            <span id="bar-gap" class="hidden" aria-hidden="true"></span>
+            <button id="bar-end" type="button" data-bar="end" class="hidden bg-white text-red-700 border-2 border-red-600 font-bold rounded-lg min-h-[56px] px-1 text-sm leading-tight">End</button>
         </div>
     </div>
+    <div id="sheet-backdrop" class="no-print"></div>
 
     <div id="toast" role="status" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-[300] hidden bg-slate-800 text-white text-lg font-bold px-4 py-2 rounded-xl shadow-2xl no-print max-w-[92vw] text-center flex items-center gap-3"><span id="toast-text"></span><button id="toast-action" type="button" class="hidden shrink-0 bg-white text-slate-900 font-bold px-4 min-h-[44px] rounded-lg"></button></div>
 
@@ -277,12 +327,14 @@
                     </button>
                     <button id="mute-chip" type="button" class="hidden mr-2 bg-amber-200 text-amber-900 text-xs font-bold px-2 rounded flex items-center min-h-[44px] lg:min-h-0 lg:py-0.5" title="Countdown sound is off. Tap to turn it on."><i data-lucide="volume-x" class="w-4 h-4 mr-1"></i>Sound off</button>
                     <div id="protocol-badge" class="px-2 py-0.5 rounded text-xs font-bold uppercase bg-slate-200 text-slate-600">Adult ALS</div>
+                    <span id="timer-alert" class="lg:hidden flex-1 min-w-0 text-right text-sm font-black text-red-700 pl-2 leading-tight"></span>
                 </div>
-                <div class="flex justify-between items-end gap-2">
+                <div id="timer-row" class="flex justify-between items-end gap-2">
                     <div class="text-left">
                         <p id="total-label" class="text-xs font-semibold text-slate-500 uppercase">Arrest Time</p>
                         <p id="total-elapsed-time" class="text-3xl font-mono font-bold text-slate-700">00:00</p>
                     </div>
+                    <span id="undo-slot" class="lg:hidden flex-1 flex justify-center items-center min-w-0"></span>
                     <div class="text-right">
                         <p id="cycle-label" class="text-xs font-semibold text-slate-500 uppercase">Next Rhythm Check</p>
                         <div class="flex items-center justify-end space-x-2">
@@ -291,7 +343,7 @@
                         </div>
                     </div>
                 </div>
-                <p id="wake-warning" class="hidden text-[11px] leading-tight font-bold text-amber-800 text-center" title="This browser could not keep the screen awake. Stop the screen switching itself off in the device settings.">Screen may switch off: keep it awake</p>
+                <p id="wake-warning" class="hidden mt-1 text-[11px] leading-tight font-bold text-amber-800 text-center" title="This browser could not keep the screen awake. Stop the screen switching itself off in the device settings.">Screen may switch off: keep it awake</p>
                 <p id="timer-subline" class="hidden mt-2 text-base font-bold text-slate-600 text-center rounded-lg px-2 py-1"></p>
                 <button id="sound-unlock" type="button" class="hidden mt-2 w-full bg-amber-400 hover:bg-amber-500 text-slate-900 text-base font-bold py-2 px-3 rounded-lg flex items-center justify-center">
                     <i data-lucide="volume-x" class="w-5 h-5 mr-2"></i> Tap here to turn sound on
@@ -361,7 +413,7 @@
                     <!-- Phones: notes can be added without leaving the log (laptops have the note box in the right column) -->
                     <div id="log-tools" class="hidden lg:hidden mb-2 pb-2 border-b border-slate-200">
                         <div class="flex space-x-2">
-                            <input type="text" id="log-note-input" placeholder="Add note to log (no patient identifiers)..." class="flex-grow bg-slate-100 border border-slate-300 text-slate-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2 min-h-[44px]">
+                            <input type="text" id="log-note-input" enterkeyhint="done" autocapitalize="sentences" autocomplete="off" placeholder="Add note to log (no patient identifiers)..." class="flex-grow bg-slate-100 border border-slate-300 text-slate-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2 min-h-[44px]">
                             <button id="log-note-add" type="button" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-3 rounded-lg shadow-sm flex items-center justify-center min-w-[44px] min-h-[44px]" aria-label="Add note">
                                 <i data-lucide="plus" class="w-4 h-4 m-0"></i>
                             </button>
@@ -378,6 +430,10 @@
         <div id="right-column" class="w-full">
             <div id="patient-info-display" class="hidden bg-white p-3 rounded-xl shadow-lg text-xs font-mono border-2"></div>
             <div id="left-panel-combined" class="bg-white rounded-xl shadow-lg p-4 hidden">
+                 <div id="sheet-head" class="items-center gap-2 mb-3">
+                     <button id="sheet-check-btn" type="button" class="flex-1 bg-yellow-400 text-slate-900 font-bold rounded-lg min-h-[48px] px-2 text-base">Check rhythm now</button>
+                     <button id="sheet-close" type="button" class="bg-slate-200 text-slate-800 font-bold rounded-lg min-h-[48px] px-4 text-base border border-slate-300">Close</button>
+                 </div>
                  <div id="interventions-block">
                      <h3 class="font-bold text-lg mb-2 text-center text-slate-600">Interventions &amp; Drugs</h3>
                      <div id="interventions-buttons-grid" class="grid grid-cols-2 gap-2"></div>
@@ -385,7 +441,7 @@
                  <div class="mt-3 pt-3 border-t border-slate-200">
                      <div id="quick-notes" class="quick-notes flex flex-wrap gap-1.5 mb-2"></div>
                      <div class="flex space-x-2">
-                         <input type="text" id="custom-intervention-input" placeholder="Add note to log (no patient identifiers)..." class="flex-grow bg-slate-100 border border-slate-300 text-slate-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2 min-h-[44px] lg:min-h-0">
+                         <input type="text" id="custom-intervention-input" enterkeyhint="done" autocapitalize="sentences" autocomplete="off" placeholder="Add note to log (no patient identifiers)..." class="flex-grow bg-slate-100 border border-slate-300 text-slate-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2 min-h-[44px] lg:min-h-0">
                          <button id="add-intervention-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-3 rounded-lg shadow-sm flex items-center justify-center min-w-[44px] min-h-[44px] lg:min-h-0" aria-label="Add note">
                              <i data-lucide="plus" class="w-4 h-4 m-0"></i>
                          </button>
@@ -394,7 +450,7 @@
 
                  <div id="notes-container" class="mt-3 pt-3 border-t border-slate-200">
                      <h3 class="font-bold text-lg mb-2 text-center text-slate-600">Handover / Notes</h3>
-                     <textarea id="handover-notes" class="w-full h-24 bg-slate-100 border border-slate-300 text-slate-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block p-2.5" placeholder="Enter notes (no patient identifiers)..."></textarea>
+                     <textarea id="handover-notes" autocapitalize="sentences" class="w-full h-24 bg-slate-100 border border-slate-300 text-slate-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block p-2.5" placeholder="Enter notes (no patient identifiers)..."></textarea>
                  </div>
             </div>
         </div>
@@ -1492,7 +1548,7 @@
             const adr = adrenalineStatus(now);
             const li = (cls, text) => items.push(`<li class="${cls}">${text}</li>`);
             // "Given" inside the prompt presses the matching drug button, so the dose, the log line and the warnings are identical
-            const givenBtn = (drug, colour) => ` <button type="button" data-action="give" data-drug="${drug}" class="given-btn align-middle ml-1 ${colour} text-white text-base font-bold px-4 rounded-lg shadow min-h-[44px] lg:min-h-0 lg:py-0.5">Given</button>`;
+            const givenBtn = (drug, colour) => ` <button type="button" data-action="give" data-drug="${drug}" class="given-btn align-middle ml-1 ${colour} text-white text-base font-bold px-5 rounded-lg shadow min-h-[48px] lg:min-h-0 lg:py-0.5">Given<span class="lg:hidden">: ${drug === 'adrenaline' ? 'adrenaline' : (drug === 'lidocaine' ? 'lidocaine' : 'amiodarone')}</span></button>`;
 
             if (state.mode === 'NEO') {
                 if (state.neoPhase === 'VENT') {
@@ -1866,7 +1922,7 @@
                                 <button id="continue-from-pre-arrest-btn" data-action="pre-continue" class="w-full bg-green-700 hover:bg-green-800 text-white font-bold py-4 px-4 rounded-lg text-xl shadow-lg flex items-center justify-center">
                                     Continue to Rhythm Check
                                 </button>
-                                <button data-action="pre-back" class="w-full text-slate-500 hover:text-slate-700 text-sm underline">Back</button>
+                                <button data-action="pre-back" class="w-full min-h-[48px] lg:min-h-0 text-slate-600 hover:text-slate-800 text-base lg:text-sm underline">Back</button>
                             </div>
                         </div>`;
                     break;
@@ -1962,7 +2018,7 @@
                     if (mode === 'ADULT') {
                         energyHtml = `
                             <p class="text-xl text-slate-600 mb-3">Energy: <strong>at least 150 J biphasic (pulsed biphasic 130–150 J); escalate if the device allows</strong><span class="block text-base">Device settings unknown: use the highest energy</span></p>
-                            <div class="flex flex-wrap items-center justify-center gap-2 mb-6 text-sm">
+                            <div class="energy-row flex flex-wrap items-center justify-center gap-2 mb-6 text-sm">
                                 <span class="text-slate-400">Record energy (optional):</span>
                                 ${[150, 200, 360].map(j => `<button data-action="energy" data-energy="${j}" class="px-4 py-1 min-h-[44px] lg:min-h-0 rounded-full border ${state.shockEnergy === j ? 'bg-red-600 text-white border-red-600' : 'bg-white text-slate-600 border-slate-300'}">${j} J</button>`).join('')}
                             </div>`;
@@ -1974,9 +2030,9 @@
                     }
                     const hypoWarn = hypoSevere() && state.shocksDelivered >= 3;
                     content = `
-                        <div class="text-center h-full flex flex-col justify-start pt-4">
+                        <div id="shock-screen" class="text-center h-full flex flex-col justify-start pt-4">
                             <h2 class="text-3xl font-bold text-red-500 mb-2">Shockable Rhythm</h2>
-                            ${energyHtml}
+                            <div class="shock-energy">${energyHtml}</div>
                             ${hypoWarn ? '<p class="mb-4 p-3 bg-sky-50 border-4 border-sky-400 rounded-xl text-sky-900 text-xl font-bold">Hypothermia &lt; 30 °C: 3 shocks already given – delay further shocks until &gt; 30 °C</p>' : ''}
                             <button id="deliver-shock-btn" data-action="shock" class="w-full bg-red-600 hover:bg-red-700 text-white font-black py-8 px-4 rounded-xl text-2xl shadow-xl flex items-center justify-center animate-pulse">
                                 <i data-lucide="zap" class="w-8 h-8 mr-2"></i> Shock ${state.counts.shocks + 1} given – restart CPR
@@ -2242,6 +2298,12 @@
             timerContainer.classList.toggle('bg-amber-100', phase === 'warn');
             timerContainer.classList.toggle('bg-red-100', phase === 'count' || phase === 'now' || phase === 'wait');
             timerContainer.classList.toggle('bg-white', !phase);
+            {
+                const neoMode = state.mode === 'NEO';
+                $('timer-alert').textContent = !phase ? '' : (phase === 'warn' || phase === 'count')
+                    ? (neoMode ? 'GET READY: HEART RATE CHECK' : 'NEXT COMPRESSOR READY')
+                    : (neoMode ? 'CHECK HEART RATE NOW' : (phase === 'now' ? 'PAUSE – CHECK RHYTHM NOW' : 'CHECK RHYTHM NOW'));
+            }
             if (!phase || phase === 'wait') return;
             box.classList.toggle('bg-amber-600', phase === 'warn');
             box.classList.toggle('bg-red-600', phase !== 'warn');
@@ -2425,6 +2487,7 @@
             buzz([300, 150, 300]);
             const dueAt = state.cycleEndsAt || Date.now();
             const late = Math.floor((Date.now() - dueAt) / 1000);
+            closeSheet();
             state.isCprInProgress = false;
             state.cycleEndsAt = null;
             state.currentStep = 'ASSESS_RHYTHM';
@@ -3506,13 +3569,36 @@
         // Fixed bar on phones during an arrest. Its drug buttons press the matching button in the drugs panel, so the
         // dose, the log line and the warnings are identical.
         const settingsRow = $('settings-row'), settingsHome = settingsRow.parentElement;
+        const openSheet = () => { document.body.classList.add('sheet-open'); $('left-panel-combined').scrollTop = 0; $('bar-more').textContent = 'Close'; };
+        const closeSheet = () => {
+            if (!document.body.classList.contains('sheet-open')) return;
+            document.body.classList.remove('sheet-open');
+            $('bar-more').innerHTML = 'More drugs &amp; airway';
+        };
         const renderBar = () => {
             const bar = $('phone-bar');
-            const show = state.isArrestActive && state.outcome === 'ONGOING' && state.currentStep !== 'START' && state.currentStep !== 'PRE_ARREST_INFO';
+            const postRosc = state.isArrestActive && state.currentStep === 'POST_ROSC';
+            const show = postRosc || (state.isArrestActive && state.outcome === 'ONGOING' && state.currentStep !== 'START' && state.currentStep !== 'PRE_ARREST_INFO');
             bar.classList.toggle('hidden', !show);
             document.body.classList.toggle('has-bar', show);
-            document.body.classList.toggle('post-rosc', state.isArrestActive && state.currentStep === 'POST_ROSC');
+            document.body.classList.toggle('post-rosc', postRosc);
             const phone = window.matchMedia('(max-width: 1023px)').matches;
+            // Phones: Undo sits between the two clocks, so it never changes the height of the timer card
+            const undoB = $('undo-btn'), slot = $('undo-slot');
+            if (phone && undoB.parentElement !== slot) { slot.appendChild(undoB); undoB.classList.add('in-timer-row'); }
+            else if (!phone && undoB.parentElement === slot) { $('timer-title').after(undoB); undoB.classList.remove('in-timer-row'); }
+            if (!show || postRosc) closeSheet();
+            ['bar-adrenaline', 'bar-amiodarone', 'bar-rosc', 'bar-more'].forEach(id => $(id).classList.toggle('hidden', postRosc));
+            ['bar-rearrest', 'bar-gap', 'bar-end'].forEach(id => $(id).classList.toggle('hidden', !postRosc));
+            $('sheet-check-btn').textContent = state.mode === 'NEO' ? 'Reassess HR now' : 'Check rhythm now';
+            $('sheet-check-btn').classList.toggle('hidden', !state.isCprInProgress);
+            if (show && bar.offsetHeight) document.documentElement.style.setProperty('--bar-h', bar.offsetHeight + 'px');
+            if (postRosc) {
+                $('bar-end').textContent = state.mode === 'NEO' ? 'End resuscitation' : 'End / handover';
+                $('phone-bar-grid').className = 'grid gap-2 grid-cols-4';
+                if (phone) { if (settingsRow.parentElement !== $('controls-panel')) { $('controls-panel').appendChild(settingsRow); settingsRow.classList.add('moved'); } }
+                return;
+            }
             if (show && phone) {
                 if (settingsRow.parentElement !== $('controls-panel')) { $('controls-panel').appendChild(settingsRow); settingsRow.classList.add('moved'); }
             } else if (settingsRow.parentElement !== settingsHome) { settingsHome.appendChild(settingsRow); settingsRow.classList.remove('moved'); }
@@ -3538,10 +3624,18 @@
             if (!b) return;
             const kind = b.dataset.bar;
             if (kind === 'rosc') { handleRosc(); return; }
+            if (kind === 'rearrest') { rearrestBtn.click(); return; }
+            if (kind === 'end') { $('end-arrest-btn').click(); return; }
             const src = (kind === 'adrenaline' || kind === 'amiodarone') ? interventionsButtonsGrid.querySelector(`button[data-drug="${kind}"]`) : null;
             if (src) { src.click(); return; }
-            $('left-panel-combined').scrollIntoView({ behavior: 'smooth', block: 'start' });
+            if (document.body.classList.contains('sheet-open')) closeSheet(); else openSheet();
         });
+        $('sheet-backdrop').addEventListener('click', () => closeSheet());
+        $('sheet-close').addEventListener('click', () => closeSheet());
+        $('sheet-check-btn').addEventListener('click', () => { closeSheet(); handleManualCheck(); });
+        // A note being typed: the bar gets out of the way of the keyboard
+        document.addEventListener('focusin', (e) => { if (e.target.matches('input[type="text"], input[type="number"], textarea')) document.body.classList.add('typing'); });
+        document.addEventListener('focusout', () => { document.body.classList.remove('typing'); });
         window.addEventListener('resize', () => { renderBar(); renderLog(); });
 
         // Reversible causes
@@ -3746,7 +3840,7 @@
                 <div class="text-slate-700">
                     <div class="flex items-center justify-between gap-2">
                         <h3 class="font-bold text-lg">Special circumstances</h3>
-                        <button type="button" data-circ-back class="bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold py-1.5 px-3 rounded-lg">Back to guidance</button>
+                        <button type="button" data-circ-back class="bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold py-1.5 px-4 rounded-lg min-h-[48px] lg:min-h-0">Back to guidance</button>
                     </div>
                     <p class="text-xs text-slate-500 mb-2">Choose one to start its pathway: actions to tick off, changed prompts and extra buttons. It adds to the standard algorithm and does not replace clinical judgement.${state.mode === 'PAEDS' ? ' Pathways with adult-only guidance are not shown in paediatric mode.' : ''}</p>
                     <div class="space-y-2">${active.map(circCardHtml).join('')}</div>

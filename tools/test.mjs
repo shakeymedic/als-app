@@ -1023,9 +1023,12 @@ for (const file of FILES) {
     await q.waitForTimeout(600); await q.click('#bar-more'); await q.waitForTimeout(700);
     check(await S(q, () => { const r = document.querySelector('button[data-intervention="airway_ett"]').getBoundingClientRect(); return r.top > 0 && r.bottom < innerHeight - 84; }), 'bar: More brings the airway and drug buttons into view');
     await q.click('#bar-rosc');
-    const post = await S(q, () => ({ outcome: state.outcome, bar: !!document.getElementById('phone-bar').offsetParent, re: Math.round(document.getElementById('rearrest-btn').getBoundingClientRect().top + scrollY), header: !!document.getElementById('reset-app-btn').offsetParent, open: document.querySelectorAll('details.rosc-sec[open]').length, secs: document.querySelectorAll('details.rosc-sec').length }));
-    check(post.outcome === 'ROSC' && !post.bar && post.header, 'after ROSC the bar goes and the title row returns', JSON.stringify(post));
-    check(post.re < 400, 'after ROSC on a phone, Re-arrest is on the first screen under the timer', String(post.re));
+    const post = await S(q, () => ({ outcome: state.outcome, bar: getComputedStyle(document.getElementById('phone-bar')).display !== 'none', re: Math.round(document.getElementById('bar-rearrest').getBoundingClientRect().top), end: Math.round(document.getElementById('bar-end').getBoundingClientRect().left - document.getElementById('bar-rearrest').getBoundingClientRect().right), drugs: !!document.getElementById('bar-adrenaline').offsetWidth, inPage: !!document.getElementById('rearrest-btn').offsetWidth, header: !!document.getElementById('reset-app-btn').offsetParent, open: document.querySelectorAll('details.rosc-sec[open]').length, secs: document.querySelectorAll('details.rosc-sec').length }));
+    check(post.outcome === 'ROSC' && post.bar && !post.drugs && post.header, 'after ROSC the bar changes to Re-arrest and End, and the title row returns', JSON.stringify(post));
+    check(post.re > H - 110 && !post.inPage && post.end >= 60, 'after ROSC on a phone, Re-arrest is in the bottom bar, with End well away from it', JSON.stringify(post));
+    await q.waitForTimeout(600); await q.click('#bar-rearrest');
+    check(await S(q, () => state.outcome) === 'ONGOING' && await q.isVisible('#bar-rosc'), 'bar Re-arrest restarts the arrest and brings the drug bar back');
+    await q.waitForTimeout(600); await q.click('#rhythm-pea-btn'); await q.waitForTimeout(600); await q.click('#bar-rosc');
     check(post.secs === 5 && post.open === 0, 'after ROSC on a phone, the five care sections are closed headings');
     await q.click('details.rosc-sec summary');
     check(await S(q, () => document.querySelectorAll('details.rosc-sec[open]').length) === 1, 'a post-ROSC heading opens on a tap');
@@ -1082,7 +1085,7 @@ for (const file of FILES) {
     q = await fresh({ width: 915, height: 412 });
     await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
     await q.evaluate(() => window.scrollTo(0, 500));
-    check(await S(q, () => document.getElementById('timer-container').getBoundingClientRect().top) < 0, 'phone on its side: the timer scrolls with the page (too short to pin)');
+    check(await S(q, () => { const t = document.getElementById('timer-container').getBoundingClientRect(), m = document.getElementById('main-panel').getBoundingClientRect(); return t.top >= 0 && t.bottom <= innerHeight && t.right <= m.left; }), 'phone on its side: the timer stays pinned in a left column beside the guidance');
 
     q = await fresh({ width: 1024, height: 690 });
     await q.click('#start-circs-btn'); await q.click('[data-circ="trauma"]'); await q.click('#guidance-tab');
@@ -1280,6 +1283,46 @@ for (const file of FILES) {
     await q.evaluate(() => { wakeFailed = true; updateWakeWarning(); });
     check(await q.isVisible('#wake-warning'), 'warning shows when the screen cannot be kept awake');
     check(q.errs.length === 0, 'no page errors (sound chip)', q.errs.join(' | '));
+  }
+
+  // --- Committee phone fixes (December 2026)
+  {
+    const th = q => S(q, () => Math.round(document.getElementById('timer-container').getBoundingClientRect().height));
+    let q = await fresh({ width: 412, height: 915 });
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-vf-btn'); await q.clock.runFor(700);
+    await q.click('#deliver-shock-btn'); await q.clock.runFor(700);
+    const h1 = await th(q);
+    await q.click('#bar-adrenaline'); await q.clock.runFor(7000);
+    const h2 = await th(q);
+    await q.click('#bar-more'); await q.clock.runFor(500);
+    const sh = await S(q, () => { const r = document.querySelector('button[data-intervention="airway_ett"]').getBoundingClientRect(), bar = document.getElementById('phone-bar').getBoundingClientRect(); return { open: document.body.classList.contains('sheet-open'), y: scrollY, ok: r.top > 0 && r.bottom < bar.top }; });
+    check(sh.open && sh.y === 0 && sh.ok, 'phone: More opens a sheet over the guidance without scrolling the page', JSON.stringify(sh));
+    check(await q.isVisible('#sheet-check-btn'), 'sheet has "Check rhythm now"');
+    await q.clock.runFor(100000);
+    check((await text(q, '#timer-alert')).includes('NEXT COMPRESSOR READY') && await q.isHidden('#check-banner'), 'phone: countdown message is in the timer card, no banner over the tabs');
+    const h3 = await th(q);
+    await q.clock.runFor(15000);
+    check(await S(q, () => !document.body.classList.contains('sheet-open') && state.currentStep === 'ASSESS_RHYTHM'), 'the sheet closes itself at the rhythm check');
+    await q.clock.runFor(200000);
+    const h4 = await th(q);
+    check(h1 === h2 && h2 === h3 && h3 === h4, 'phone: the timer card keeps one height (Undo, adrenaline line, countdown, adrenaline due)', JSON.stringify([h1, h2, h3, h4]));
+    await q.click('#rhythm-pea-btn'); await q.clock.runFor(700);
+    await q.click('#bar-more'); await q.clock.runFor(700); await q.click('#sheet-check-btn');
+    check(await S(q, () => state.currentStep) === 'ASSESS_RHYTHM' && await S(q, () => !document.body.classList.contains('sheet-open')), 'sheet: Check rhythm now goes to the rhythm check');
+    await q.clock.runFor(700); await q.click('#rhythm-pea-btn'); await q.clock.runFor(700);
+    const gb = await q.locator('[data-action="give"]').first().boundingBox();
+    check(gb && gb.height >= 48 && /adrenaline/.test(await q.locator('[data-action="give"]').first().innerText()), 'phone: "Given" in a prompt is 48 px high and names the drug', JSON.stringify(gb));
+    await q.click('#log-tab'); await q.focus('#log-note-input');
+    check(await S(q, () => getComputedStyle(document.getElementById('phone-bar')).display) === 'none', 'phone: the bar hides while a note is typed');
+    await q.evaluate(() => document.activeElement.blur());
+    check(await S(q, () => getComputedStyle(document.getElementById('phone-bar')).display) !== 'none', 'and comes back afterwards');
+    check(q.errs.length === 0, 'no page errors (phone fixes)', q.errs.join(' | '));
+
+    q = await fresh({ width: 360, height: 640 });
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-vf-btn'); await q.clock.runFor(700);
+    const sb = await S(q, () => { const r = document.getElementById('deliver-shock-btn').getBoundingClientRect(), bar = document.getElementById('phone-bar').getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom), Math.round(bar.top)]; });
+    check(sb[0] > 0 && sb[1] < sb[2], 'small phone (360×640): the shock button is fully on screen above the bar', JSON.stringify(sb));
+    check(await S(q, () => [...document.querySelectorAll('#phone-bar button')].every(b => b.scrollWidth <= b.clientWidth + 1)), 'small phone: bar labels fit their buttons');
   }
 
   // --- Mobile: rhythm buttons visible without scrolling
