@@ -38,9 +38,17 @@
            where the timer is pinned to the top */
         #check-banner { position: fixed; left: 50%; transform: translateX(-50%); top: 6px; z-index: 95; pointer-events: none;
             width: min(92vw, 720px); }
+        /* A rhythm check that falls due while a dialog or the record is open still shows on top of it */
+        #check-banner.over-dialog { z-index: 310; }
         @media (max-width: 1023px) { #check-banner { top: 190px; } }
-        /* The small "-" (entered in error) on a drug button keeps its size but takes touches over a 44 px square */
-        .decrement-btn::after { content: ''; position: absolute; inset: -10px; }
+        /* The small "-" (entered in error) on a drug button is for a mouse only. On a touch screen its enlarged touch
+           area covered a quarter of the button, so a tap meant to give a dose removed the last one instead. On touch
+           screens a dose is corrected with "Undo" in the message shown after each tap, or "error" on its log line. */
+        @media (pointer: coarse) { .decrement-btn { display: none !important; } }
+        @media (max-width: 1023px) { .decrement-btn { display: none !important; } } /* phone layout: a missed tap must never remove a dose; Undo and the log's "error" link do that */
+        #toast { pointer-events: none; }
+        #toast button { pointer-events: auto; }
+        .timer-overdue { color: #b91c1c !important; }
         .timer-warn { color: #d97706 !important; }
         .timer-alert { color: #dc2626 !important; }
 
@@ -229,7 +237,7 @@
         </div>
     </div>
 
-    <div id="toast" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-[300] hidden bg-slate-800 text-white text-lg font-bold px-6 py-3 rounded-xl shadow-2xl no-print max-w-[92vw] text-center"></div>
+    <div id="toast" role="status" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-[300] hidden bg-slate-800 text-white text-lg font-bold px-4 py-2 rounded-xl shadow-2xl no-print max-w-[92vw] text-center flex items-center gap-3"><span id="toast-text"></span><button id="toast-action" type="button" class="hidden shrink-0 bg-white text-slate-900 font-bold px-4 min-h-[44px] rounded-lg"></button></div>
 
     <!-- Countdown to the rhythm / pulse check (see tick()) -->
     <div id="check-flash" class="no-print" aria-hidden="true"></div>
@@ -267,6 +275,7 @@
                     <button id="undo-btn" type="button" class="hidden ml-auto mr-2 order-last lg:order-none bg-white hover:bg-slate-100 text-slate-700 font-semibold px-3 rounded-lg border-2 border-slate-400 flex items-center text-xs min-h-[44px] lg:min-h-0 lg:py-0.5 max-w-[60%]" title="Marks the last rhythm choice or shock as entered in error and goes back one step">
                        <i data-lucide="undo-2" class="mr-1 w-4 h-4 shrink-0"></i> <span id="undo-label" class="truncate">Undo</span>
                     </button>
+                    <button id="mute-chip" type="button" class="hidden mr-2 bg-amber-200 text-amber-900 text-xs font-bold px-2 rounded flex items-center min-h-[44px] lg:min-h-0 lg:py-0.5" title="Countdown sound is off. Tap to turn it on."><i data-lucide="volume-x" class="w-4 h-4 mr-1"></i>Sound off</button>
                     <div id="protocol-badge" class="px-2 py-0.5 rounded text-xs font-bold uppercase bg-slate-200 text-slate-600">Adult ALS</div>
                 </div>
                 <div class="flex justify-between items-end gap-2">
@@ -282,6 +291,7 @@
                         </div>
                     </div>
                 </div>
+                <p id="wake-warning" class="hidden text-[11px] leading-tight font-bold text-amber-800 text-center" title="This browser could not keep the screen awake. Stop the screen switching itself off in the device settings.">Screen may switch off: keep it awake</p>
                 <p id="timer-subline" class="hidden mt-2 text-base font-bold text-slate-600 text-center rounded-lg px-2 py-1"></p>
                 <button id="sound-unlock" type="button" class="hidden mt-2 w-full bg-amber-400 hover:bg-amber-500 text-slate-900 text-base font-bold py-2 px-3 rounded-lg flex items-center justify-center">
                     <i data-lucide="volume-x" class="w-5 h-5 mr-2"></i> Tap here to turn sound on
@@ -453,6 +463,8 @@
             roscTimes: [],
             rearrestTimes: [],
             cycleEndsAt: null,
+            checkDueAt: null,           // when a timed rhythm / heart-rate check fell due and has not been answered yet
+            exported: false,            // the record has been copied, printed or shared at least once
             shockEnergy: null,          // adult: optional energy recorded with each shock
             airwayCycle: null,
             reversiblesTreated: {},
@@ -1079,13 +1091,24 @@
         // Screen wake lock (keeps the screen on during an arrest where supported)
         // ---------------------------------------------------------------------------
         let wakeLock = null;
+        // wakeFailed: the browser has no wake lock, or refused it. The user is told (see updateWakeWarning), because a
+        // screen that switches itself off takes the countdown and its sounds with it. The Android app keeps the
+        // screen on by itself.
+        let wakeFailed = false;
         const requestWakeLock = async () => {
             try {
-                if ('wakeLock' in navigator && !wakeLock && document.visibilityState === 'visible') {
+                if (window.ResusAndroid) { wakeFailed = false; return; }
+                if (!('wakeLock' in navigator)) { wakeFailed = true; return; }
+                if (!wakeLock && document.visibilityState === 'visible') {
                     wakeLock = await navigator.wakeLock.request('screen');
+                    wakeFailed = false;
                     wakeLock.addEventListener('release', () => { wakeLock = null; });
                 }
-            } catch (e) { wakeLock = null; }
+            } catch (e) { wakeLock = null; wakeFailed = true; }
+        };
+        const updateWakeWarning = () => {
+            const el = $('wake-warning');
+            if (el) el.classList.toggle('hidden', !(wakeFailed && state.isArrestActive));
         };
         const releaseWakeLock = () => { try { if (wakeLock) wakeLock.release(); } catch (e) { /* ignore */ } wakeLock = null; };
 
@@ -1145,14 +1168,21 @@
             dlg.classList.remove('hidden');
         });
 
-        let toastTimer = null;
-        const showToast = (msg) => {
-            const t = $('toast');
-            t.textContent = msg;
+        // A short message at the foot of the screen. It can carry one button (action: { label, fn }), used for "Undo".
+        // Taps pass through the message itself, so it never blocks the control underneath; only the button takes a tap.
+        let toastTimer = null, toastFn = null;
+        const hideToast = () => { $('toast').classList.add('hidden'); toastFn = null; };
+        const showToast = (msg, action = null) => {
+            const t = $('toast'), btn = $('toast-action');
+            $('toast-text').textContent = msg;
+            toastFn = action ? action.fn : null;
+            btn.textContent = action ? action.label : '';
+            btn.classList.toggle('hidden', !action);
             t.classList.remove('hidden');
             clearTimeout(toastTimer);
-            toastTimer = setTimeout(() => t.classList.add('hidden'), 4000);
+            toastTimer = setTimeout(hideToast, action ? 6000 : 4000);
         };
+        $('toast-action').addEventListener('click', () => { const fn = toastFn; hideToast(); if (fn) fn(); });
 
         const copyText = async (text, btn) => {
             let ok = false;
@@ -1212,6 +1242,23 @@
         };
         let pendingRestore = loadSaved();
 
+        // Earlier records. Starting a new patient used to overwrite the stored record of the last one without a word.
+        // Now that record moves to a short list (the last three, each kept for 12 hours like the main record), where
+        // it can be opened again from the start screen.
+        const ARCHIVE_KEY = 'resus-assist-archive-v1', ARCHIVE_MAX = 3;
+        const validRecord = s => !!s && s.version === 2 && !!s.startTime && !!MODE_LABEL[s.mode] && Array.isArray(s.log);
+        const loadArchive = () => {
+            try {
+                const list = JSON.parse(_storage.getItem(ARCHIVE_KEY) || '[]');
+                return Array.isArray(list) ? list.filter(s => validRecord(s) && Date.now() - (s.savedAt || 0) <= SAVE_MAX_AGE_MS).slice(0, ARCHIVE_MAX) : [];
+            } catch (e) { return []; }
+        };
+        const saveArchive = (list) => { try { if (list.length) _storage.setItem(ARCHIVE_KEY, JSON.stringify(list.slice(0, ARCHIVE_MAX))); else _storage.removeItem(ARCHIVE_KEY); } catch (e) { /* ignore */ } };
+        const archiveRecord = (s) => {
+            if (!validRecord(s)) return;
+            saveArchive([{ ...s, savedAt: s.savedAt || Date.now() }, ...loadArchive().filter(x => x.startTime !== s.startTime)]);
+        };
+
         // Log entries are appended in the order they happen (never re-sorted)
         const addLog = (message, extra = {}) => {
             state.seq += 1;
@@ -1220,10 +1267,27 @@
             renderLog();
         };
 
+        // A dose or access entry marked as entered in error: struck through, never deleted. A warning that was
+        // logged because of it (for example "given 00:10 after previous dose") is struck through with it.
+        const COUNT_KEYS = ['adrenaline', 'amiodarone', 'lidocaine', 'fluids', 'glucose', 'access'];
+        const canVoidEntry = e => !!e && !e.voided && COUNT_KEYS.includes(e.key) && (e.type === 'drug' || e.type === 'intervention') && state.isArrestActive;
+        const voidEntry = (seq) => {
+            const e = state.log.find(x => String(x.seq) === String(seq));
+            if (!canVoidEntry(e)) return false;
+            e.voided = true;
+            state.log.forEach(x => { if (x.warnFor === e.seq) x.voided = true; });
+            state.counts[e.key] = Math.max(0, (state.counts[e.key] || 0) - 1);
+            addLog(`Correction: ${e.message} – entered in error`, { type: 'correction' });
+            renderInterventionButtons();
+            if (state.currentStep === 'PERFORMING_CPR') renderGuidance();
+            tick();
+            return true;
+        };
+
         const voidLast = (key) => {
             for (let i = state.log.length - 1; i >= 0; i--) {
                 const e = state.log[i];
-                if (e.key === key && !e.voided) { e.voided = true; return e; }
+                if (e.key === key && !e.voided) { e.voided = true; state.log.forEach(x => { if (x.warnFor === e.seq) x.voided = true; }); return e; }
             }
             return null;
         };
@@ -1709,6 +1773,8 @@
             switch (state.currentStep) {
                 case 'START': {
                     const saved = pendingRestore;
+                    const earlier = loadArchive();
+                    const recLine = s => `${esc(MODE_LABEL[s.mode])}, started ${esc(formatDate(s.startTime))} ${esc(formatClock(s.startTime))} – ${esc(outcomeLabel(s))}`;
                     content = `
                         <div class="text-center h-full flex flex-col justify-start pt-1 pb-1 lg:pt-4">
                             ${saved ? `
@@ -1719,6 +1785,19 @@
                                     <button data-action="discard-saved" class="bg-white border border-amber-300 text-amber-800 font-bold py-1 px-4 rounded min-h-[44px] lg:min-h-0">Clear</button>
                                 </span>
                             </div>` : ''}
+                            ${earlier.length ? `
+                            <details id="earlier-records" class="mb-3 text-left text-sm border border-slate-200 rounded-lg px-3 bg-slate-50 text-slate-700">
+                                <summary class="cursor-pointer font-semibold py-2">Earlier records kept on this device (${earlier.length})</summary>
+                                ${earlier.map(s => `
+                                <div class="flex flex-wrap items-center justify-between gap-2 py-1.5 border-t border-slate-200">
+                                    <span>${recLine(s)}</span>
+                                    <span class="flex gap-2">
+                                        <button data-action="open-archived" data-start="${Number(s.startTime)}" class="bg-slate-700 hover:bg-slate-800 text-white font-bold py-1 px-4 rounded min-h-[44px] lg:min-h-0">Open</button>
+                                        <button data-action="delete-archived" data-start="${Number(s.startTime)}" class="bg-white border border-slate-300 text-slate-700 font-bold py-1 px-4 rounded min-h-[44px] lg:min-h-0">Delete</button>
+                                    </span>
+                                </div>`).join('')}
+                                <p class="text-xs text-slate-500 py-1.5 border-t border-slate-200">Kept for 12 hours, then removed. Records hold no patient identifiers.</p>
+                            </details>` : ''}
                             <h2 class="text-xl lg:text-2xl font-bold text-slate-700 mb-3 lg:mb-6">Select Protocol</h2>
                             <div class="grid grid-cols-3 gap-2 lg:gap-4 mb-4 lg:mb-6">
                                 <button data-action="protocol" data-mode="ADULT" class="${mode === 'ADULT' ? 'ring-4 ring-blue-500 font-bold bg-blue-700' : 'opacity-70 hover:opacity-100 bg-blue-600'} text-white px-2 py-3 lg:p-4 rounded-xl shadow-lg transition-all">
@@ -1759,7 +1838,7 @@
                             </button>` : ''}
                             <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 lg:gap-4">
                                 <button id="start-arrest-btn" data-action="start" class="w-full bg-slate-800 hover:bg-slate-900 text-white font-bold py-3 px-4 rounded-lg text-lg lg:text-xl shadow-lg flex items-center justify-center">
-                                    <i data-lucide="play" class="mr-2"></i> ${mode === 'NEO' ? 'Start resuscitation' : 'Start arrest'}
+                                    <i data-lucide="play" class="mr-2"></i> ${mode === 'NEO' ? 'Start newborn resuscitation' : (mode === 'PAEDS' ? 'Start child arrest' : 'Start adult arrest')}
                                 </button>
                                 ${mode !== 'NEO' ? `
                                 <button id="pre-arrested-btn" data-action="pre-arrived" class="w-full bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold py-3 px-4 rounded-lg text-lg lg:text-xl shadow-lg flex items-center justify-center">
@@ -1806,7 +1885,11 @@
                                     <li>Consider SGA or tracheal intubation</li>
                                     <li>Consider increasing inflation pressure</li>
                                 </ul>
-                            </div>` : ''}
+                            </div>
+                            <button id="neo-inflation-btn" data-action="neo-inflation" class="mb-4 w-full bg-pink-600 hover:bg-pink-700 text-white font-bold py-5 px-4 rounded-lg text-xl shadow-lg">
+                                Inflation breaths repeated → Reassess
+                            </button>` : ''}
+                            ${state.neoChestNotMoving ? '<details class="bg-pink-50 rounded-lg px-4 py-1"><summary class="cursor-pointer font-semibold text-slate-700 py-2.5">Inflation breath settings (tap to show)</summary>' : ''}
                             <ul class="list-disc list-inside text-slate-700 space-y-2 bg-pink-50 p-4 rounded-lg">
                                 <li>Dry, stimulate, keep warm; assess tone, breathing, heart rate</li>
                                 <li>Open airway: neutral head position</li>
@@ -1814,9 +1897,10 @@
                                 <li>PEEP 6 cmH₂O if possible; SpO₂ ± ECG monitoring</li>
                                 <li>Start in 21% O₂ (air) if ≥ 32 weeks; ≥ 30% O₂ if &lt; 32 weeks</li>
                             </ul>
+                            ${state.neoChestNotMoving ? '</details>' : `
                             <button id="neo-inflation-btn" data-action="neo-inflation" class="mt-6 w-full bg-pink-600 hover:bg-pink-700 text-white font-bold py-5 px-4 rounded-lg text-xl shadow-lg">
-                                ${state.neoChestNotMoving ? 'Inflation breaths repeated' : 'Inflation breaths given'} → Reassess
-                            </button>
+                                Inflation breaths given → Reassess
+                            </button>`}
                         </div>`;
                     break;
 
@@ -2030,9 +2114,13 @@
                 // On laptop screens the strip takes its height out of the guidance panel instead of pushing it off screen
                 // During CPR the strip sits above the prompts; at a rhythm check or shock it goes below, so those buttons stay first
                 const below = state.currentStep !== 'PERFORMING_CPR';
-                if (banner) content = below
-                    ? `<div>${content}<div class="mt-3">${banner}</div></div>`
-                    : `<div class="lg:flex lg:flex-col lg:h-full">${banner}<div class="lg:flex-1 lg:min-h-0">${content}</div></div>`;
+                // A pathway offered for a likely cause: a strip, not a dialog, so nothing covers the screen. On a phone it
+                // sits under the cause chips (it must not move them); on a laptop at the top of the panel.
+                const offer = pathOfferHtml(), wide = window.matchMedia('(min-width: 1024px)').matches;
+                const offerTop = wide ? offer : '', offerEnd = wide ? '' : offer;
+                if (banner || offer) content = below
+                    ? `<div>${offerTop}${content}${offerEnd}${banner ? `<div class="mt-3">${banner}</div>` : ''}</div>`
+                    : `<div class="lg:flex lg:flex-col lg:h-full">${banner}${offerTop}<div class="lg:flex-1 lg:min-h-0">${content}</div>${offerEnd}</div>`;
             }
             guidanceContent.innerHTML = content;
             alertShown = '?'; // unknown: the next tick re-applies (or clears) the countdown colours on the freshly drawn page
@@ -2080,7 +2168,7 @@
             list.innerHTML = entries.map(e => `
                 <div class="py-2 px-1 border-b border-slate-100 flex justify-between items-start gap-3 text-sm">
                     <span class="font-semibold min-w-0 break-words ${e.voided ? 'line-through text-slate-400' : 'text-slate-700'}">${esc(e.message)}${e.voided ? ' <span class="no-underline text-xs text-red-600">(entered in error)</span>' : ''}</span>
-                    <span class="flex items-center gap-2 shrink-0">${canBackTime(e) ? `<button type="button" data-earlier="${e.seq}" class="text-xs text-slate-500 underline px-2 min-h-[44px] lg:min-h-0 whitespace-nowrap" title="Logged late? Moves this entry's time back by one minute">1 min earlier</button>` : ''}${e.type === 'note' && !e.voided ? `<button type="button" data-void-note="${e.seq}" class="text-xs text-slate-500 underline px-2 min-h-[44px] lg:min-h-0" title="Marks this note as entered in error">error</button>` : ''}<span class="text-slate-500 text-xs whitespace-nowrap font-mono">${tPlus(e.t)} · ${formatClock(e.t)}${e.loggedAt != null ? '*' : ''}</span></span>
+                    <span class="flex items-center gap-2 shrink-0">${canBackTime(e) ? `<button type="button" data-earlier="${e.seq}" class="text-xs text-slate-500 underline px-2 min-h-[44px] lg:min-h-0 whitespace-nowrap" title="Logged late? Moves this entry's time back by one minute">1 min earlier</button>` : ''}${e.type === 'note' && !e.voided ? `<button type="button" data-void-note="${e.seq}" class="text-xs text-slate-500 underline px-2 min-h-[44px] lg:min-h-0" title="Marks this note as entered in error">error</button>` : ''}${canVoidEntry(e) ? `<button type="button" data-void-entry="${e.seq}" class="text-xs text-slate-500 underline px-2 min-h-[44px] lg:min-h-0" title="Marks this entry as entered in error and takes it off the count">error</button>` : ''}<span class="text-slate-500 text-xs whitespace-nowrap font-mono">${tPlus(e.t)} · ${formatClock(e.t)}${e.loggedAt != null ? '*' : ''}</span></span>
                 </div>`).join('');
             if (!logContent.classList.contains('hidden') && !logNewestFirst()) contentArea.scrollTop = contentArea.scrollHeight;
         };
@@ -2146,13 +2234,15 @@
             alertShown = key;
             const flash = $('check-flash'), banner = $('check-banner'), box = $('check-banner-box');
             flash.className = 'no-print' + (phase ? ' ' + phase : '');
-            banner.classList.toggle('hidden', !phase);
+            // 'wait': a timed check is still unanswered. The timer card stays red; the banner and the flash have gone.
+            banner.classList.toggle('hidden', !phase || phase === 'wait');
+            banner.classList.toggle('over-dialog', phase === 'count' || phase === 'now');
             const small = cprCycleTimerSmall, large = $('cpr-cycle-timer-large');
             [small, large].forEach(el => { if (el) { el.classList.toggle('timer-warn', phase === 'warn'); el.classList.toggle('timer-alert', phase === 'count'); } });
             timerContainer.classList.toggle('bg-amber-100', phase === 'warn');
-            timerContainer.classList.toggle('bg-red-100', phase === 'count' || phase === 'now');
+            timerContainer.classList.toggle('bg-red-100', phase === 'count' || phase === 'now' || phase === 'wait');
             timerContainer.classList.toggle('bg-white', !phase);
-            if (!phase) return;
+            if (!phase || phase === 'wait') return;
             box.classList.toggle('bg-amber-600', phase === 'warn');
             box.classList.toggle('bg-red-600', phase !== 'warn');
             const neo = state.mode === 'NEO';
@@ -2238,10 +2328,23 @@
                 cycleLabel.textContent = state.mode === 'NEO' ? 'Next HR Check' : 'Next Rhythm Check';
                 cprCycleTimerSmall.textContent = (state.currentStep === 'ASSESS_RHYTHM' && state.isArrestActive) ? 'NOW' : '--:--';
             }
+            // A timed check that has not been answered: the card stays red, the time overdue counts up after 10 s,
+            // and a tone and a buzz repeat every 20 s (they used to play once, then the screen fell quiet)
+            const waiting = state.currentStep === 'ASSESS_RHYTHM' && state.isArrestActive && state.outcome === 'ONGOING' && !state.isCprInProgress;
+            const over = waiting && state.checkDueAt ? Math.floor((now - state.checkDueAt) / 1000) : -1;
+            cprCycleTimerSmall.classList.toggle('timer-overdue', over >= OVERDUE_SHOW_SECS);
+            if (over >= OVERDUE_SHOW_SECS) {
+                cycleLabel.textContent = state.mode === 'NEO' ? 'HR check overdue' : 'Rhythm check overdue';
+                cprCycleTimerSmall.textContent = '+' + formatTime(over);
+                overdueCue(over);
+            }
             if (!(state.isCprInProgress && state.cycleEndsAt)) {
-                setCheckAlert(now < checkNowUntil && state.currentStep === 'ASSESS_RHYTHM' && state.isArrestActive ? 'now' : null);
+                setCheckAlert(now < checkNowUntil && state.currentStep === 'ASSESS_RHYTHM' && state.isArrestActive ? 'now' : (over >= 0 ? 'wait' : null));
             }
             updateSoundUnlock();
+            updateWakeWarning();
+            updateUndoBtn();
+            $('mute-chip').classList.toggle('hidden', sound.on || !state.isArrestActive);
 
             // Sub-line: adrenaline status (and nothing else, to keep the timer uncluttered)
             const adr = adrenalineStatus(now);
@@ -2254,6 +2357,7 @@
             } else if (state.startTime && adr.count > 0) {
                 sub = `Adrenaline ×${adr.count}` + (adr.preArrival ? ' (pre-arrival)' : (adr.since !== null ? ` · last ${formatTime(adr.since)} ago` : ''));
             }
+            adrenalineDueCue(adr);
             timerSubline.textContent = sub;
             timerSubline.classList.toggle('hidden', !sub);
             timerSubline.classList.toggle('bg-purple-600', adrLoud);
@@ -2280,19 +2384,67 @@
         // Vibration cue where the device supports it (Android phones; ignored elsewhere)
         const buzz = (pattern) => { try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) { /* ignore */ } };
 
+        // Unanswered check: show the time overdue from 10 s, repeat the cue every 20 s (for up to 10 minutes)
+        const OVERDUE_SHOW_SECS = 10, OVERDUE_REPEAT_SECS = 20;
+        let overdueSlot = 0, overdueToneAt = -10;
+        const overdueCue = (over) => {
+            const slot = Math.floor(over / OVERDUE_REPEAT_SECS);
+            if (slot < 1 || slot === overdueSlot || slot > 30) return;
+            overdueSlot = slot;
+            buzz([200, 100, 200]);
+            if (!sound.on) return;
+            // Never two sets of tones within 5 s of real time (a screen that wakes after a long sleep catches up in one go)
+            const c = audio.ctx;
+            if (c && c.currentTime - overdueToneAt < 5) return;
+            if (c) overdueToneAt = c.currentTime;
+            audio.endTones();
+            if (slot === 1) voice.say(state.mode === 'NEO' ? 'Heart rate check overdue.' : 'Rhythm check overdue.');
+        };
+
+        // Adrenaline falling due: one distinct two-tone, the words once, and one buzz. (It used to change the screen only.)
+        // Each dose is announced once; the words are left out during the countdown to a check so they do not talk over it.
+        let adrCuedFor = -1;
+        const adrenalineDueCue = (adr) => {
+            if (!adr.due) { if (adrCuedFor !== -1 && adrCuedFor !== adr.count) adrCuedFor = -1; return; }
+            if (adrCuedFor === adr.count) return;
+            adrCuedFor = adr.count;
+            buzz(150);
+            if (!sound.on) return;
+            const c = audio.ctx;
+            if (c) { audio.beep(523, 0.16, c.currentTime, 0.35); audio.beep(784, 0.22, c.currentTime + 0.2, 0.35); }
+            const rem = state.isCprInProgress && state.cycleEndsAt ? (state.cycleEndsAt - Date.now()) / 1000 : Infinity;
+            if (rem > warnSecs() + 3 && !traumaAdult()) voice.say('Adrenaline due.', false);
+        };
+
+        // Taps are ignored for a moment after the screen changes by itself at the end of a cycle: the rhythm buttons
+        // appear where other controls were, and a tap already on its way used to land on whatever had arrived there.
+        const TAP_GUARD_MS = 600;
+        let tapGuardUntil = 0;
+
         const cycleFinished = () => {
             buzz([300, 150, 300]);
+            const dueAt = state.cycleEndsAt || Date.now();
+            const late = Math.floor((Date.now() - dueAt) / 1000);
             state.isCprInProgress = false;
             state.cycleEndsAt = null;
             state.currentStep = 'ASSESS_RHYTHM';
+            state.checkDueAt = dueAt;
+            overdueSlot = 0;
             checkNowUntil = Date.now() + 4000;
-            addLog(state.mode === 'NEO' ? '30 s elapsed – reassess heart rate' : 'Cycle complete – rhythm check due');
+            tapGuardUntil = Date.now() + TAP_GUARD_MS;
+            // Logged at the time the check fell due, not the time the screen woke up to notice it
+            addLog(state.mode === 'NEO' ? '30 s elapsed – reassess heart rate' : 'Cycle complete – rhythm check due', { t: dueAt });
+            if (late >= 5) addLog(`The screen was off or the app was in the background: this check was shown ${formatTime(late)} late`);
             if (sound.on) {
                 audio.endTones();
                 voice.say(state.mode === 'NEO' ? 'Check heart rate now.' : 'Pause compressions. Check rhythm now.');
             }
+            // The check must be on screen: back to the top of the guidance, and the record window closes
+            if (!summaryModal.classList.contains('hidden')) closeSummary();
             setMainActiveTab(guidanceTab);
             updateUI();
+            contentArea.scrollTop = 0;
+            try { if (window.scrollY > 0) window.scrollTo(0, 0); } catch (e) { /* ignore */ }
         };
 
         // ---------------------------------------------------------------------------
@@ -2314,8 +2466,13 @@
             state = { ...newState(mode), ...keep, ...pathKeep };
             chosen.forEach(id => { state.specialCircs[id] = true; });
             weightEditOpen = false;
+            // A previous record still stored on this device is kept under "Earlier records", not overwritten
+            if (pendingRestore) archiveRecord(pendingRestore);
             pendingRestore = null;
             undoPoint = null;
+            roscUndo = null;
+            pathOffer = null;
+            adrCuedFor = -1;
             state.isArrestActive = true;
             state.outcome = 'ONGOING';
             state.startTime = Date.now();
@@ -2372,8 +2529,28 @@
         // Undo of the last rhythm choice or shock (a wrong tap would otherwise shift every later drug prompt).
         // Only the fields those two actions change are put back; drugs and notes logged since then are kept.
         // The log lines are never deleted: they are marked "entered in error" and a correction line is added.
-        const UNDO_FIELDS = ['currentRhythm', 'currentStep', 'shocksDelivered', 'stack', 'stackUsed', 'isCprInProgress', 'cycleCount', 'neoPhase', 'cycleEndsAt'];
+        const UNDO_FIELDS = ['currentRhythm', 'currentStep', 'shocksDelivered', 'stack', 'stackUsed', 'isCprInProgress', 'cycleCount', 'neoPhase', 'cycleEndsAt', 'checkDueAt'];
         let undoPoint = null;
+        // ROSC pressed by mistake: for 30 seconds the same Undo button takes it back. The cycle clock carries on from
+        // where it was (it kept counting), the log line is marked "entered in error" and no re-arrest is recorded.
+        const ROSC_UNDO_MS = 30000;
+        let roscUndo = null;
+        const canUndoRosc = () => !!roscUndo && state.isArrestActive && state.currentStep === 'POST_ROSC' && state.outcome === 'ROSC' && Date.now() < roscUndo.until;
+        const undoRosc = () => {
+            if (!canUndoRosc()) return;
+            const u = roscUndo;
+            roscUndo = null;
+            state.roscTimes.pop();
+            state.outcome = 'ONGOING';
+            ['cycleEndsAt', 'isCprInProgress', 'currentStep', 'stack', 'checkDueAt'].forEach(k => { state[k] = u[k]; });
+            const entry = state.log.find(x => x.seq === u.seq);
+            if (entry) entry.voided = true;
+            undoPoint = u.undoPoint;
+            addLog(`Correction: ${state.mode === 'NEO' ? 'stabilised' : 'ROSC'} – entered in error (undone); resuscitation continues`, { type: 'correction' });
+            requestWakeLock();
+            setMainActiveTab(guidanceTab);
+            updateUI();
+        };
         const beginUndo = (label) => ({ label, logLen: state.log.length, shocks: state.counts.shocks, fields: JSON.stringify(UNDO_FIELDS.map(k => state[k] ?? null)) });
         const endUndo = (u) => { undoPoint = { ...u, endLen: state.log.length, cycleAfter: state.cycleCount, shocksAfter: state.counts.shocks }; updateUndoBtn(); };
         const canUndo = () => !!undoPoint && state.isArrestActive && state.outcome === 'ONGOING' && state.mode !== 'NEO'
@@ -2382,11 +2559,14 @@
         const updateUndoBtn = () => {
             const btn = $('undo-btn');
             if (!btn) return;
-            const on = canUndo();
+            const rosc = canUndoRosc();
+            const on = rosc || canUndo();
             btn.classList.toggle('hidden', !on);
-            if (on) $('undo-label').textContent = `Undo ${undoPoint.label.replace(/^rhythm /, '')}`;
+            const label = !on ? '' : (rosc ? (state.mode === 'NEO' ? 'Undo Stable' : 'Undo ROSC') : `Undo ${undoPoint.label.replace(/^rhythm /, '')}`);
+            if (on && $('undo-label').textContent !== label) $('undo-label').textContent = label;
         };
         const undoLast = () => {
+            if (canUndoRosc()) { undoRosc(); return; }
             if (!canUndo()) return;
             const u = undoPoint;
             undoPoint = null;
@@ -2406,6 +2586,7 @@
             const r = RHYTHMS[code];
             if (!r || state.currentStep !== 'ASSESS_RHYTHM' || (r.paedsOnly && state.mode !== 'PAEDS')) return;
             const u = beginUndo(`rhythm ${r.label}`);
+            state.checkDueAt = null;
             state.currentRhythm = r.shockable ? 'SHOCKABLE' : 'NON_SHOCKABLE';
             addLog(`Rhythm: ${r.label} (${r.shockable ? 'shockable' : 'non-shockable'})`, { type: 'rhythm', rhythm: r.label });
             if (r.shockable) {
@@ -2463,6 +2644,7 @@
 
         const handleStartCpr = (neoPhase = null) => {
             state.isCprInProgress = true;
+            state.checkDueAt = null;
             state.cycleCount++;
             state.currentStep = 'PERFORMING_CPR';
             state.neoPhase = neoPhase;
@@ -2478,22 +2660,27 @@
 
         const handleRosc = () => {
             if (!state.isArrestActive || state.outcome !== 'ONGOING') return;
+            const snap = { cycleEndsAt: state.cycleEndsAt, isCprInProgress: state.isCprInProgress, currentStep: state.currentStep, stack: state.stack, checkDueAt: state.checkDueAt, undoPoint };
             undoPoint = null;
+            pathOffer = null;
             state.roscTimes.push(Date.now());
             state.stack = null;
             state.outcome = 'ROSC';
             state.isCprInProgress = false;
             state.cycleEndsAt = null;
+            state.checkDueAt = null;
             state.currentStep = 'POST_ROSC';
             stopMetronome();
             voice.stop();
             addLog(state.mode === 'NEO' ? 'HR > 100 & breathing – stabilised' : 'ROSC achieved', { type: 'rosc' });
+            roscUndo = { ...snap, seq: state.seq, until: Date.now() + ROSC_UNDO_MS };
             setMainActiveTab(guidanceTab);
             updateUI();
         };
 
         const handleRearrest = () => {
             if (!state.isArrestActive || state.currentStep !== 'POST_ROSC') return;
+            roscUndo = null;
             state.rearrestTimes.push(Date.now());
             state.outcome = 'ONGOING';
             state.currentStep = 'ASSESS_RHYTHM';
@@ -2521,6 +2708,9 @@
                 ]
             });
             if (!choice || !state.isArrestActive) return;
+            roscUndo = null;
+            pathOffer = null;
+            state.checkDueAt = null;
             state.prevOutcome = state.outcome;
             state.outcome = choice;
             state.endTime = Date.now();
@@ -2567,8 +2757,17 @@
 
         window.resetCycleTimer = () => {
             if (!state.isCprInProgress) return;
+            const before = state.cycleEndsAt, cycle = state.cycleCount;
             setCycle();
             addLog('Cycle timer restarted');
+            // One tap restarts the two minutes, so a slip could put four minutes between rhythm checks: it can be taken back
+            showToast('Cycle timer restarted', { label: 'Undo', fn: () => {
+                if (!state.isCprInProgress || state.cycleCount !== cycle || !before) return;
+                state.cycleEndsAt = before;
+                cuesDone = new Set();
+                addLog('Cycle timer restart undone – timer put back', { type: 'correction' });
+                tick();
+            } });
             tick();
         };
 
@@ -2583,7 +2782,9 @@
             } else if (!before) weightLog();
         };
 
-        window.updatePaedsCalc = (val, type) => {
+        // quiet: the weight is taken in but the start screen is not redrawn. Used when the weight box loses focus
+        // because Start is being pressed: the redraw moved the button from under the finger and the press was lost.
+        window.updatePaedsCalc = (val, type, quiet = false) => {
             const before = state.patientWeight, beforeSource = state.weightSource;
             if (type === 'age') {
                 const a = parseFloat(val);
@@ -2606,6 +2807,7 @@
                     // Weight box emptied on the start screen: go back to the age estimate, or to no weight at all
                     if (state.patientAge === null) {
                         state.patientWeight = 0; state.weightSource = null; state.wetflag = null;
+                        if (quiet) return;
                         const box = $('wetflag-results');
                         if (box) box.outerHTML = wetflagResultsHtml();
                         renderSpecialCircs();
@@ -2622,6 +2824,7 @@
             state.wetflag = paedsDoses(state.patientWeight, state.patientAge);
             weightChangeLog(before, beforeSource);
             weightEditOpen = false;
+            if (quiet) return;
             const res = $('wetflag-results');
             if (res) res.outerHTML = wetflagResultsHtml();
             renderInterventionButtons();
@@ -2646,11 +2849,12 @@
             save();
         };
 
-        window.updateNeoWeight = (val) => {
+        window.updateNeoWeight = (val, quiet = false) => {
             const w = parseFloat(val);
             if (val === '' || isNaN(w)) { state.patientWeight = 0; state.weightSource = null; }
             else if (w < 0.3 || w > 7) { showToast('Enter a neonatal weight between 0.3 and 7 kg'); return; }
             else { state.patientWeight = +w.toFixed(2); state.weightSource = 'entered'; }
+            if (quiet) return;
             const res = $('neo-results');
             if (res) res.outerHTML = neoResultsHtml();
         };
@@ -2810,15 +3014,18 @@
 
         window.copyFullRecord = (btn) => {
             if (!state.startTime) { showToast('Nothing recorded yet'); return; }
+            markExported();
             copyText(buildRecordText(), btn);
         };
 
         // Share the record as plain text through the phone's own share sheet (email, notes, messages...).
         // The Android app has no navigator.share, so it passes the text to the app instead.
+        const markExported = () => { if (!state.exported) { state.exported = true; save(); } };
         const canShare = () => !!(window.ResusAndroid && typeof window.ResusAndroid.share === 'function') || typeof navigator.share === 'function';
         window.shareRecord = async () => {
             if (!state.startTime) { showToast('Nothing recorded yet'); return; }
             const text = buildRecordText();
+            markExported();
             try {
                 if (window.ResusAndroid && typeof window.ResusAndroid.share === 'function') window.ResusAndroid.share(text);
                 else await navigator.share({ title: 'Resuscitation record', text });
@@ -2830,6 +3037,7 @@
 
         window.printRecord = () => {
             if (!state.startTime) { showToast('Nothing recorded yet'); return; }
+            markExported();
             renderSummary();
             window.print();
         };
@@ -2855,6 +3063,10 @@
             const s = pendingRestore;
             if (!s) return;
             undoPoint = null;
+            roscUndo = null;
+            pathOffer = null;
+            adrCuedFor = -1;
+            overdueSlot = 0;
             const { savedAt, ...rest } = s;
             state = { ...newState(s.mode), ...rest, counts: { ...blankCounts(), ...s.counts }, details: { ...blankDetails(), ...(s.details || {}) } };
             // Records saved before the pathways: the two hypothermia cards become the one temperature-driven pathway
@@ -2893,9 +3105,18 @@
             releaseWakeLock();
             voice.stop();
             checkNowUntil = 0;
-            state = newState(state.mode);
+            // The record just finished is kept under "Earlier records" for 12 hours, in case it was not copied or printed
+            if (state.startTime) archiveRecord({ ...state, savedAt: Date.now() });
+            // The next patient always starts in adult mode with the countdown sound on, whatever the last one used:
+            // a mode or a muted sound carried over from the previous patient is easy to miss
+            state = newState('ADULT');
             pendingRestore = null;
             undoPoint = null;
+            roscUndo = null;
+            pathOffer = null;
+            adrCuedFor = -1;
+            hideToast();
+            if (!sound.on) { sound.on = true; try { _storage.setItem(SOUND_KEY, 'on'); } catch (e) { /* ignore */ } setSoundButton(); }
             try { _storage.removeItem(STORAGE_KEY); } catch (e) { /* ignore */ }
             handoverNotes.value = '';
             customInterventionInput.value = '';
@@ -2912,11 +3133,12 @@
             if (!state.startTime) { resetApp(); return; }
             const ok = await showDialog({
                 title: 'Start a new patient?',
-                message: state.isArrestActive
-                    ? 'An episode is still in progress. This will clear the current record from this device.'
-                    : 'This clears the current record from this device. Make sure it has been copied or printed.',
+                message: (state.isArrestActive
+                    ? 'An episode is still in progress. This closes the current record.'
+                    : `This closes the current record.${state.exported ? '' : ' It has not been copied, printed or shared yet.'}`)
+                    + ' It stays on this device for 12 hours under "Earlier records" on the start screen.',
                 buttons: [
-                    { label: 'Clear record & start new', value: true, cls: 'bg-red-600 hover:bg-red-700 text-white' },
+                    { label: 'Close record & start new', value: true, cls: 'bg-red-600 hover:bg-red-700 text-white' },
                     { label: 'Cancel', value: false }
                 ]
             });
@@ -2934,6 +3156,7 @@
         let lastTap = { t: -1e9, x: 0, y: 0, el: null };
         document.addEventListener('click', (e) => {
             if (e.detail === 0) return; // keyboard or script, not a tap
+            if (Date.now() < tapGuardUntil) { e.stopPropagation(); e.preventDefault(); return; } // the screen has just changed by itself
             const near = Math.abs(e.clientX - lastTap.x) < DOUBLE_TAP_PX && Math.abs(e.clientY - lastTap.y) < DOUBLE_TAP_PX;
             if (e.timeStamp - lastTap.t < DOUBLE_TAP_MS && near && e.target !== lastTap.el) {
                 e.stopPropagation();
@@ -2970,6 +3193,7 @@
                     break;
                 case 'neo-chest':
                     addLog('Chest not moving – airway manoeuvres');
+                    state.checkDueAt = null;
                     state.neoChestNotMoving = true;
                     state.currentStep = 'NEO_AIRWAY';
                     updateUI();
@@ -2995,13 +3219,47 @@
                 case 'give': {
                     const target = interventionsButtonsGrid.querySelector(`button[data-drug="${b.dataset.drug}"]`);
                     if (target) target.click();
+                    // Child with no weight entered yet: there is no dose button, but the dose given must still be recorded
+                    else if (state.mode === 'PAEDS' && !state.wetflag && NO_WEIGHT_DRUG[b.dataset.drug]) giveDrug(b.dataset.drug, NO_WEIGHT_DRUG[b.dataset.drug]);
                     break;
                 }
+                case 'offer-start':
+                    pathOffer = null;
+                    if (!state.specialCircs[b.dataset.circId]) toggleSpecialCirc(b.dataset.circId);
+                    setMainActiveTab(specialCircsTab);
+                    break;
+                case 'offer-dismiss': pathOffer = null; renderGuidance(); break;
                 case 'resume-saved': restoreSaved(false); break;
                 case 'discard-saved':
-                    pendingRestore = null;
-                    try { _storage.removeItem(STORAGE_KEY); } catch (err) { /* ignore */ }
-                    renderGuidance();
+                    showDialog({
+                        title: 'Delete this record?',
+                        message: `It will be removed from this device for good.${pendingRestore && !pendingRestore.exported ? ' It has not been copied, printed or shared.' : ''}`,
+                        buttons: [{ label: 'Delete record', value: true, cls: 'bg-red-600 hover:bg-red-700 text-white' }, { label: 'Cancel', value: false }]
+                    }).then(ok => {
+                        if (!ok) return;
+                        pendingRestore = null;
+                        try { _storage.removeItem(STORAGE_KEY); } catch (err) { /* ignore */ }
+                        renderGuidance();
+                    });
+                    break;
+                case 'open-archived': {
+                    const list = loadArchive(), rec = list.find(x => String(x.startTime) === b.dataset.start);
+                    if (!rec || state.startTime) break;
+                    saveArchive([...(pendingRestore ? [pendingRestore] : []), ...list.filter(x => x !== rec)]);
+                    pendingRestore = rec;
+                    restoreSaved(false);
+                    break;
+                }
+                case 'delete-archived':
+                    showDialog({
+                        title: 'Delete this earlier record?',
+                        message: 'It will be removed from this device for good.',
+                        buttons: [{ label: 'Delete record', value: true, cls: 'bg-red-600 hover:bg-red-700 text-white' }, { label: 'Cancel', value: false }]
+                    }).then(ok => {
+                        if (!ok) return;
+                        saveArchive(loadArchive().filter(x => String(x.startTime) !== b.dataset.start));
+                        renderGuidance();
+                    });
                     break;
             }
         });
@@ -3011,14 +3269,22 @@
             if (chip) tapCauseChip(chip.dataset.chipCause);
         });
 
+        // A press on one of the two start buttons makes the weight box lose focus first. If the start screen were
+        // redrawn at that moment the button would move and the press would be lost, so the redraw is skipped.
+        let startPressAt = -1e9;
+        document.addEventListener('pointerdown', (e) => {
+            if (e.target.closest && e.target.closest('#start-arrest-btn, #pre-arrested-btn')) startPressAt = performance.now();
+        }, true);
         guidanceContent.addEventListener('change', (e) => {
-            if (e.target.id === 'input-weight') updatePaedsCalc(e.target.value, 'weight');
-            if (e.target.id === 'input-neo-weight') updateNeoWeight(e.target.value);
+            const quiet = performance.now() - startPressAt < 1000;
+            if (e.target.id === 'input-weight') updatePaedsCalc(e.target.value, 'weight', quiet);
+            if (e.target.id === 'input-neo-weight') updateNeoWeight(e.target.value, quiet);
         });
 
         manualCheckBtn.addEventListener('click', handleManualCheck);
         roscBtn.addEventListener('click', handleRosc);
         $('undo-btn').addEventListener('click', undoLast);
+        $('mute-chip').addEventListener('click', () => soundBtn.click());
         rearrestBtn.addEventListener('click', handleRearrest);
         endArrestBtn.addEventListener('click', handleEndArrest);
 
@@ -3041,6 +3307,48 @@
         patientInfoDisplay.addEventListener('keydown', (e) => {
             if (e.key === 'Enter' && e.target.id === 'weight-change-input') $('weight-change-set').click();
         });
+
+        // Every logged dose is followed by a short message with an Undo button (6 seconds), so a slip is put right
+        // with one tap wherever the dose was logged from. After that, "error" on its line in the Event Log does the same.
+        const undoToast = (msg, short, seq) => showToast(msg, { label: 'Undo', fn: () => { if (voidEntry(seq)) showToast(`${short}: marked as entered in error`); } });
+        const NO_WEIGHT_DRUG = { adrenaline: 'Adrenaline 10 mcg/kg (weight not entered)', amiodarone: 'Amiodarone 5 mg/kg (weight not entered)', lidocaine: 'Lidocaine 1 mg/kg (weight not entered)' };
+        const giveDrug = (drug, drugName) => {
+            if (!state.isArrestActive) return;
+            let warn = '', early = false;
+            const prev = drug === 'adrenaline' ? lastAdrenalineTime() : null;
+            const interval = adrenalineInterval();
+            const hypoSecond = drug === 'adrenaline' && state.mode === 'PAEDS' && hypoSevere() && state.counts.adrenaline > 0;
+            const hypoAdult = drug === 'adrenaline' && state.mode === 'ADULT' && hypoSevere();
+            // An anti-arrhythmic logged before it is indicated is allowed (the button is live), but it is said out loud
+            const beforeThird = drug === 'amiodarone' && state.mode !== 'NEO' && state.outcome === 'ONGOING' && (state.currentRhythm !== 'SHOCKABLE' || state.shocksDelivered < 3);
+            state.counts[drug] = (state.counts[drug] || 0) + 1;
+            addLog(`${drugName} given`, { type: 'drug', key: drug });
+            const seq = state.seq;
+            if (hypoAdult) {
+                // RCUK 2025 special circumstances: "Give IV 1 mg adrenaline once the core temperature reaches 30°C
+                // unless planning imminent initiation of ECPR"
+                warn = '⚠ Hypothermia < 30 °C: RCUK advises giving adrenaline once the core temperature reaches 30 °C, unless ECPR is imminent';
+            } else if (hypoSecond) {
+                // RCUK 2025 PLS, hypothermia < 30 °C: "give a single dose of adrenaline"
+                warn = '⚠ Hypothermia < 30 °C: RCUK PLS advises a single adrenaline dose until > 30 °C';
+            } else if (prev) {
+                const gap = Math.floor((Date.now() - prev) / 1000);
+                if (gap < interval) { early = true; warn = `⚠ Adrenaline given ${formatTime(gap)} after previous dose (recommended interval ${INTERVAL_TEXT[interval]})`; }
+            }
+            if (warn) addLog(warn, { warnFor: seq });
+            const short = drugName.split(' (')[0];
+            undoToast(warn || (beforeThird ? `${short} logged before the 3rd shock` : `${short} logged`), short, seq);
+            renderInterventionButtons();
+            if (early) {
+                const fresh = interventionsButtonsGrid.querySelector('button[data-drug="adrenaline"]');
+                if (fresh) {
+                    fresh.classList.add('ring-4', 'ring-amber-400');
+                    setTimeout(() => fresh.classList.remove('ring-4', 'ring-amber-400'), 1200);
+                }
+            }
+            if (state.currentStep === 'PERFORMING_CPR' && !$('considerations')) renderGuidance();
+            tick();
+        };
 
         interventionsButtonsGrid.addEventListener('click', (e) => {
             if (!state.isArrestActive) return;
@@ -3077,46 +3385,8 @@
             }
 
             if (button.dataset.drug) {
-                const drug = button.dataset.drug;
-                const drugName = button.dataset.drugName || drug;
-                if (drug === 'adrenaline') {
-                    const prev = lastAdrenalineTime();
-                    const interval = adrenalineInterval();
-                    const hypoSecond = state.mode === 'PAEDS' && hypoSevere() && state.counts.adrenaline > 0;
-                    const hypoAdult = state.mode === 'ADULT' && hypoSevere();
-                    state.counts.adrenaline++;
-                    addLog(`${drugName} given`, { type: 'drug', key: drug });
-                    if (hypoAdult) {
-                        // RCUK 2025 special circumstances: "Give IV 1 mg adrenaline once the core temperature reaches 30°C
-                        // unless planning imminent initiation of ECPR"
-                        const warn = '⚠ Hypothermia < 30 °C: RCUK advises giving adrenaline once the core temperature reaches 30 °C, unless ECPR is imminent';
-                        addLog(warn);
-                        showToast(warn);
-                    } else if (hypoSecond) {
-                        // RCUK 2025 PLS, hypothermia < 30 °C: "give a single dose of adrenaline"
-                        const warn = '⚠ Hypothermia < 30 °C: RCUK PLS advises a single adrenaline dose until > 30 °C';
-                        addLog(warn);
-                        showToast(warn);
-                    } else if (prev) {
-                        const gap = Math.floor((Date.now() - prev) / 1000);
-                        if (gap < interval) {
-                            const warn = `⚠ Adrenaline given ${formatTime(gap)} after previous dose (recommended interval ${INTERVAL_TEXT[interval]})`;
-                            addLog(warn);
-                            showToast(warn);
-                            renderInterventionButtons();
-                            const fresh = interventionsButtonsGrid.querySelector('button[data-drug="adrenaline"]');
-                            if (fresh) {
-                                fresh.classList.add('ring-4', 'ring-amber-400');
-                                setTimeout(() => fresh.classList.remove('ring-4', 'ring-amber-400'), 1200);
-                            }
-                            tick();
-                            return;
-                        }
-                    }
-                } else {
-                    state.counts[drug] = (state.counts[drug] || 0) + 1;
-                    addLog(`${drugName} given`, { type: 'drug', key: drug });
-                }
+                giveDrug(button.dataset.drug, button.dataset.drugName || button.dataset.drug);
+                return;
             }
 
             if (button.dataset.intervention) {
@@ -3136,6 +3406,7 @@
                 } else if (intv === 'access') {
                     state.counts.access++;
                     addLog('IV/IO access secured', { type: 'intervention', key: 'access' });
+                    undoToast('IV/IO access logged', 'IV/IO access', state.seq);
                 }
             }
 
@@ -3169,6 +3440,8 @@
         logContent.addEventListener('click', (e) => {
             const earlier = e.target.closest('[data-earlier]');
             if (earlier) { backTime(earlier.dataset.earlier); return; }
+            const ve = e.target.closest('[data-void-entry]');
+            if (ve) { voidEntry(ve.dataset.voidEntry); return; }
             const b = e.target.closest('[data-void-note]');
             if (!b) return;
             const entry = state.log.find(x => String(x.seq) === b.dataset.voidNote && x.type === 'note' && !x.voided);
@@ -3531,18 +3804,24 @@
             if (state.mode === 'NEO' || !state.isArrestActive) return;
             const options = (CAUSE_OFFERS()[cause] || []).filter(sc => circAvailable(sc) && !state.specialCircs[sc.id]);
             if (!options.length) return;
-            const choice = await showDialog({
-                title: 'Start a special circumstance pathway?',
-                message: `${cause} marked as a likely cause. A pathway adds actions to tick off and may change the prompts.`,
-                buttons: [
-                    ...options.map(sc => ({ label: sc.name, value: sc.id, cls: 'bg-amber-400 hover:bg-amber-500 text-slate-900' })),
-                    { label: 'No pathway', value: null }
-                ]
-            });
-            if (choice && !state.specialCircs[choice]) {
-                toggleSpecialCirc(choice);
-                setMainActiveTab(specialCircsTab);
-            }
+            // Shown as a strip in the guidance (see pathOfferHtml), not as a dialog: a dialog covered the cause chips, so a
+            // second tap meant for a chip started a pathway, and it could sit over the rhythm buttons at a rhythm check
+            pathOffer = { cause, ids: options.map(sc => sc.id) };
+            renderGuidance();
+        };
+        let pathOffer = null;
+        const pathOfferHtml = () => {
+            if (!pathOffer || state.mode === 'NEO' || !state.isArrestActive || state.outcome !== 'ONGOING') return '';
+            const options = pathOffer.ids.map(circById).filter(sc => sc && circAvailable(sc) && !state.specialCircs[sc.id]);
+            if (!options.length) { pathOffer = null; return ''; }
+            return `
+                <div id="path-offer" class="mt-2 mb-2 p-2 rounded-lg border-2 border-amber-400 bg-amber-50 text-left">
+                    <p class="text-sm font-bold text-amber-900">${esc(pathOffer.cause)} marked likely. Open a special circumstance pathway?</p>
+                    <div class="flex flex-wrap gap-2 mt-1">
+                        ${options.map(sc => `<button type="button" data-action="offer-start" data-circ-id="${sc.id}" class="bg-amber-400 hover:bg-amber-500 text-slate-900 font-bold px-3 min-h-[44px] lg:min-h-0 lg:py-1 rounded-lg text-sm">${esc(sc.name)}</button>`).join('')}
+                        <button type="button" data-action="offer-dismiss" class="bg-white border border-slate-300 text-slate-700 font-semibold px-3 min-h-[44px] lg:min-h-0 lg:py-1 rounded-lg text-sm">No pathway</button>
+                    </div>
+                </div>`;
         };
 
         // Metronome
@@ -3564,8 +3843,9 @@
         // Countdown sound (spoken countdown + beeps before each check)
         const soundBtn = $('sound-btn');
         const setSoundButton = () => {
+            // Says so when this browser has no speech: the countdown is then beeps only
             soundBtn.innerHTML = sound.on
-                ? '<i data-lucide="volume-2" class="w-4 h-4 mr-1"></i> Countdown sound: On'
+                ? `<i data-lucide="volume-2" class="w-4 h-4 mr-1"></i> Countdown sound: On${voice.ok ? '' : ' (beeps only)'}`
                 : '<i data-lucide="volume-x" class="w-4 h-4 mr-1"></i> Countdown sound: Off';
             soundBtn.classList.toggle('bg-amber-100', !sound.on);
             soundBtn.classList.toggle('border-amber-400', !sound.on);
@@ -3574,6 +3854,7 @@
         };
         soundBtn.addEventListener('click', () => {
             sound.on = !sound.on;
+            $('mute-chip').classList.toggle('hidden', sound.on || !state.isArrestActive);
             try { _storage.setItem(SOUND_KEY, sound.on ? 'on' : 'off'); } catch (e) { /* ignore */ }
             if (sound.on) {
                 // Plays straight away so the team can check the volume

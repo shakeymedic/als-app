@@ -26,13 +26,19 @@ for (const file of FILES) {
   console.log(`\n${file}`);
   const url = 'file://' + path.join(root, file);
 
+  const open = [];
   const fresh = async ({ width = 1280, height = 900, keepStorageFrom = null } = {}) => {
     const ctx = keepStorageFrom || await browser.newContext({ viewport: { width, height } });
+
     await ctx.route(/^https?:/, r => r.abort()); // offline
-    const p = await ctx.newPage();
+    const p = await ctx.newPage(); p.setDefaultTimeout(5000);
     p.errs = [];
     p.on('pageerror', e => p.errs.push(e.message));
     p.on('console', m => { if (m.type() === 'error' && !/ERR_FAILED|net::/.test(m.text())) p.errs.push(m.text()); });
+    // Pages from earlier tests stay open with their clocks running, and an unanswered rhythm check repeats its tone.
+    // Dozens of them beeping at once overload the audio device, so pages that are well behind have their beeps silenced.
+    open.push(p);
+    while (open.length > 8) await open.shift().evaluate(() => { audio.beep = () => {}; }).catch(() => {});
     await p.clock.install();
     await p.goto(url);
     await p.waitForTimeout(100);
@@ -127,7 +133,7 @@ for (const file of FILES) {
 
   // New Patient uses in-page dialog (works where confirm() is blocked)
   await p.click('#reset-app-btn');
-  await dialogChoose(p, 'Clear record');
+  await dialogChoose(p, 'Close record');
   check(await S(p, () => state.currentStep === 'START' && !state.startTime), 'New Patient resets via in-page dialog');
 
   // --- Reset cycle timer cannot flip ROSC / START screens
@@ -722,9 +728,9 @@ for (const file of FILES) {
     const q = await fresh();
     await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
     await q.check('input[data-cause="Toxins"][data-kind="likely"]');
-    check(await q.isVisible('#app-dialog') && (await text(q, '#app-dialog')).includes('Local anaesthetic toxicity'), 'likely cause "Toxins" offers the toxin pathways');
+    check(await q.isHidden('#app-dialog') && (await text(q, '#path-offer')).includes('Local anaesthetic toxicity'), 'likely cause "Toxins" offers the toxin pathways in a strip, with no dialog');
     check(await S(q, () => Object.keys(state.specialCircs).length) === 0, 'offered pathway is not started automatically');
-    await dialogChoose(q, 'Toxins');
+    await q.click('#path-offer button:has-text("Toxins")');
     check(await S(q, () => !!state.specialCircs.toxins), 'chosen offer starts the pathway');
     const tox = await text(q, '[data-circ="toxins"]');
     check(tox.includes('TOXBASE') && !/\d+ ?(mg|mcg|units|mmol)\b/.test(tox), 'toxins pathway: no antidote doses', tox);
@@ -815,8 +821,12 @@ for (const file of FILES) {
   await p.clock.runFor(10000);
   check((await flash()).includes('now') && (await text(p, '#check-banner-title')).includes('CHECK RHYTHM NOW'), 'flash + "check rhythm now" when the cycle ends');
   let said = await p.evaluate(() => window.__said);
+  check(said.filter(t => t === 'Adrenaline due.').length === 1, 'adrenaline falling due is spoken once', JSON.stringify(said));
+  said = said.filter(t => t !== 'Adrenaline due.');
   check(said[0].startsWith('Rhythm and pulse check in 15 seconds') && ['10', '5', '4', '3', '2', '1'].every(n => said.includes(n)) && said.at(-1).includes('Check rhythm now'), 'spoken countdown 15, 10, 5-1 then "check rhythm now"', JSON.stringify(said));
   await p.click('#rhythm-vf-btn');
+  check(await S(p, () => state.currentStep) === 'ASSESS_RHYTHM', 'a tap in the first 0.6 s after the screen changes by itself is ignored');
+  await p.clock.runFor(700); await p.click('#rhythm-vf-btn');
   check(!(await flash()).match(/warn|count|now/) && await p.isHidden('#check-banner'), 'alert clears once the rhythm is chosen');
   await p.click('#deliver-shock-btn'); await p.clock.runFor(110000); await p.click('#rosc-btn');
   check(!(await flash()).match(/warn|count|now/) && await p.isHidden('#check-banner'), 'alert clears on ROSC mid-countdown');
@@ -942,7 +952,7 @@ for (const file of FILES) {
   // --- 4 am review quick wins: one ROSC button, plainer words, Undo away from End Arrest, dimmed drugs
   {
     const q = await fresh();
-    check((await text(q, '#start-arrest-btn')).trim() === 'Start arrest' && (await text(q, '#pre-arrested-btn')).includes('Already in arrest'), 'start screen uses the plainer button words');
+    check((await text(q, '#start-arrest-btn')).trim() === 'Start adult arrest' && (await text(q, '#pre-arrested-btn')).includes('Already in arrest'), 'start screen uses the plainer button words');
     await q.click('#start-arrest-btn');
     check(await q.isHidden('#rosc-btn') && await q.isVisible('#assess-rosc-btn'), 'rhythm check shows one ROSC button, in the guidance');
     await q.click('#log-tab');
@@ -1124,6 +1134,152 @@ for (const file of FILES) {
     await q.click('#share-record-btn');
     check(await S(q, () => typeof window.__sent === 'string' && window.__sent.includes('RESUSCITATION RECORD')), 'Android app: Share goes through the app');
     check(q.errs.length === 0, 'no page errors (share and back-timing)', q.errs.join(' | '));
+  }
+
+  // --- Committee safety fixes (December 2026)
+  {
+    // ROSC pressed by mistake can be taken back for 30 s, and the cycle carries on where it was
+    let q = await fresh();
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
+    await q.clock.runFor(30000);
+    const before = await S(q, () => ({ step: state.currentStep, ends: state.cycleEndsAt, cycles: state.cprCycles }));
+    await q.click('#rosc-btn');
+    check(await S(q, () => state.currentStep) === 'POST_ROSC' || await S(q, () => !!state.roscTime), 'ROSC recorded');
+    check((await text(q, '#undo-btn')).includes('Undo ROSC') && await q.isVisible('#undo-btn'), 'Undo ROSC offered after ROSC');
+    await q.clock.runFor(5000);
+    await q.click('#undo-btn');
+    const after = await S(q, () => ({ step: state.currentStep, ends: state.cycleEndsAt, cycles: state.cprCycles }));
+    check(after.step === before.step && after.ends === before.ends && after.cycles === before.cycles, 'Undo ROSC puts the arrest back with the same cycle timer', JSON.stringify([before, after]));
+    check(await S(q, () => state.log.some(e => e.voided && /ROSC/.test(e.message))), 'the mistaken ROSC line is kept in the log, marked as an error');
+    await q.clock.runFor(1000);
+    await q.click('#rosc-btn'); await q.clock.runFor(31000);
+    check(await q.isHidden('#undo-btn') || !(await text(q, '#undo-btn')).includes('Undo ROSC'), 'Undo ROSC goes after 30 seconds');
+    check(q.errs.length === 0, 'no page errors (undo ROSC)', q.errs.join(' | '));
+
+    // A finished record is never overwritten without being kept
+    q = await fresh();
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
+    await q.click('#interventions-buttons-grid button[data-drug="adrenaline"]'); await q.clock.runFor(1000);
+    const firstStart = await S(q, () => state.startTime);
+    await q.click('#reset-app-btn'); await dialogChoose(q, 'Close record');
+    check(await S(q, () => loadArchive().length) === 1, 'New Patient keeps the closed record on the device');
+    check(await S(q, () => state.mode) === 'ADULT' && await S(q, () => sound.on), 'New Patient starts as Adult with sound on');
+    check(await q.isVisible('#earlier-records'), 'start screen lists earlier records');
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-vf-btn'); await q.clock.runFor(1000);
+    const ctx2 = q.context(); const q2 = await fresh({ keepStorageFrom: ctx2 });
+    check(await S(q2, () => !!pendingRestore || !!state.startTime), 'second record is still there after a reload');
+    await q2.click('#reset-app-btn'); await dialogChoose(q2, 'Close record');
+    check(await S(q2, () => loadArchive().length) === 2, 'both closed records are kept');
+    await q2.click('#earlier-records summary');
+    await q2.locator(`[data-action="open-archived"][data-start="${firstStart}"]`).click();
+    const opened = await S(q2, () => state.startTime);
+    check(opened === firstStart, 'an earlier record can be opened again', JSON.stringify([opened, firstStart]));
+    check(await S(q2, () => loadArchive().length) === 1 && await S(q2, () => state.counts.adrenaline) === 1, 'the opened record has its doses and leaves the other one stored');
+    check(q2.errs.length === 0, 'no page errors (earlier records)', q2.errs.join(' | '));
+
+    // An unanswered rhythm check keeps asking, and counts how overdue it is
+    q = await fresh();
+    await q.evaluate(() => { window.__said = []; const o = voice.say.bind(voice); voice.say = (t, u) => { window.__said.push(t); return o(t, u); }; });
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
+    await q.clock.runFor(121000);
+    check(await S(q, () => state.currentStep) === 'ASSESS_RHYTHM' && await S(q, () => !!state.checkDueAt), 'cycle end records when the check fell due');
+    await q.clock.runFor(45000);
+    const od = await text(q, '#timer-container');
+    check(/overdue/i.test(od) && /\+0:4\d|\+00:4\d/.test(od), 'timer shows the rhythm check as overdue with a count-up', od.replace(/\s+/g, ' ').slice(0, 160));
+    check(await S(q, () => window.__said.filter(t => /overdue/i.test(t)).length) >= 1, 'overdue rhythm check is spoken again');
+    await q.click('#rhythm-pea-btn');
+    check(await S(q, () => state.checkDueAt) === null && !/overdue/i.test(await text(q, '#timer-container')), 'overdue state clears when the rhythm is chosen');
+    check(q.errs.length === 0, 'no page errors (overdue check)', q.errs.join(' | '));
+
+    // Phone: the left edge of a drug button records a dose (no hidden "remove" zone), and Undo is offered instead
+    q = await fresh({ width: 412, height: 915 });
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
+    await q.click('#bar-adrenaline'); await q.clock.runFor(700);
+    check(await S(q, () => state.counts.adrenaline) === 1, 'phone: adrenaline logged from the bar');
+    check(await q.isVisible('#toast-action') && (await text(q, '#toast-action')).includes('Undo'), 'a toast with Undo follows a logged dose');
+    await q.click('#toast-action');
+    check(await S(q, () => state.counts.adrenaline) === 0 && await S(q, () => state.log.some(e => e.voided && /Adrenaline/.test(e.message))), 'Undo on the toast voids the dose');
+    await q.clock.runFor(700);
+    await q.click('#bar-more').catch(() => {});
+    const ab = await q.locator('#interventions-buttons-grid button[data-drug="adrenaline"]').boundingBox();
+    if (ab) {
+      const adr = () => q.locator('#interventions-buttons-grid button[data-drug="adrenaline"]');
+      await q.clock.runFor(700); await adr().click({ position: { x: 8, y: 20 } }); await q.clock.runFor(700);
+      await adr().click({ position: { x: 8, y: 20 } });
+      check(await S(q, () => state.counts.adrenaline) === 2, 'phone: two taps on the left edge of the adrenaline button log two doses, none removed', String(await S(q, () => state.counts.adrenaline)));
+    }
+    check(q.errs.length === 0, 'no page errors (undo toast)', q.errs.join(' | '));
+
+    // "error" on a log line voids a dose and the warning that came with it
+    q = await fresh();
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-vf-btn'); await q.click('#deliver-shock-btn');
+    await q.click('#interventions-buttons-grid button[data-drug="amiodarone"]');
+    check(/before the 3rd shock/.test(await text(q, '#toast-text')), 'early amiodarone says it was logged before the 3rd shock', await text(q, '#toast-text'));
+    const warned = await S(q, () => state.log.filter(e => e.warnFor).length);
+    await q.click('#log-tab'); await q.locator('[data-void-entry]:visible').first().click();
+    check(await S(q, () => state.counts.amiodarone) === 0, 'log "error" link removes the dose from the count');
+    check(warned === 0 || await S(q, () => state.log.filter(e => e.warnFor).every(e => e.voided)), 'the warning attached to a voided dose is voided too');
+    check(q.errs.length === 0, 'no page errors (void entry)', q.errs.join(' | '));
+
+    // A tap that lands just as the screen changes by itself is ignored; the same tap a moment later counts
+    q = await fresh({ width: 412, height: 915 });
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
+    await q.clock.runFor(120500);
+    const n0 = await S(q, () => state.log.length);
+    await q.mouse.click(206, 300);
+    check(await S(q, () => state.log.length) === n0 && await S(q, () => state.currentStep) === 'ASSESS_RHYTHM', 'tap in the first 0.6 s after the cycle ends does nothing');
+    check(await S(q, () => window.scrollY) === 0, 'cycle end scrolls the phone to the top');
+
+    // Suggested pathway is a strip in the page, not a dialog over the screen
+    q = await fresh({ width: 412, height: 915 });
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
+    await q.locator('#cause-chips button').first().click();
+    check(await q.isHidden('#app-dialog') , 'phone: tapping a cause chip opens no dialog');
+    if (await q.locator('#path-offer').count()) {
+      await q.click('#path-offer [data-action="offer-dismiss"]');
+      check(await q.locator('#path-offer').count() === 0, '"No pathway" removes the strip');
+    }
+    check(q.errs.length === 0, 'no page errors (pathway strip)', q.errs.join(' | '));
+
+    // Child with no weight: "Given" in the prompt still logs the dose
+    q = await fresh();
+    await q.click('button[data-mode="PAEDS"]');
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
+    await q.locator('[data-action="give"]').first().click();
+    check(await S(q, () => state.counts.adrenaline) === 1, 'child, no weight: Given logs adrenaline');
+    check(q.errs.length === 0, 'no page errors (child no weight)', q.errs.join(' | '));
+
+    // Typing a weight then tapping Start straight away starts the arrest on that one tap
+    q = await fresh({ width: 412, height: 915 });
+    await q.click('button[data-mode="PAEDS"]');
+    await q.locator('#input-weight').pressSequentially('20');
+    await q.click('#start-arrest-btn');
+    check(await S(q, () => !!state.startTime) && await S(q, () => Number(state.patientWeight)) === 20, 'child: Start works on the first tap after typing a weight', JSON.stringify(await S(q, () => [state.startTime, state.patientWeight])));
+
+    // Newborn, chest not moving: the button to carry on is on screen without scrolling
+    q = await fresh({ width: 412, height: 915 });
+    await q.click('button[data-mode="NEO"]'); await q.click('#start-arrest-btn');
+    await q.clock.runFor(700); await q.click('#neo-inflation-btn'); await q.clock.runFor(700);
+    const cnm = q.locator('#neo-chest-btn');
+    if (await cnm.count()) {
+      await cnm.click(); await q.clock.runFor(700);
+      const rb = await q.locator('button:has-text("Inflation breaths repeated")').first().boundingBox();
+      const sy = await S(q, () => window.scrollY);
+      check(rb && rb.y + rb.height <= 915 - 70 && rb.y >= 0, 'newborn chest not moving: "Inflation breaths repeated" is on screen', JSON.stringify([rb, sy]));
+    } else check(false, 'newborn: Chest not moving button found');
+    check(q.errs.length === 0, 'no page errors (newborn chest)', q.errs.join(' | '));
+
+    // Sound off shows beside the timer; a failed screen lock is said out loud on the page
+    q = await fresh();
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
+    check(await q.isHidden('#mute-chip'), 'no "Sound off" chip while sound is on');
+    await q.click('#sound-btn');
+    check(await q.isVisible('#mute-chip'), '"Sound off" chip shows beside the timer when muted');
+    await q.click('#mute-chip');
+    check(await S(q, () => sound.on) && await q.isHidden('#mute-chip'), 'tapping the chip turns sound back on');
+    await q.evaluate(() => { wakeFailed = true; updateWakeWarning(); });
+    check(await q.isVisible('#wake-warning'), 'warning shows when the screen cannot be kept awake');
+    check(q.errs.length === 0, 'no page errors (sound chip)', q.errs.join(' | '));
   }
 
   // --- Mobile: rhythm buttons visible without scrolling
