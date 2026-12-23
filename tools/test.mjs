@@ -300,7 +300,7 @@ for (const file of FILES) {
     check((await text(q, '#guidance-content')).includes('DOPES'), 'PLS: DOPES shown with a tracheal tube');
     q = await fresh();
     await q.click('#start-arrest-btn'); await q.click('#rhythm-vf-btn');
-    check((await text(q, '#pad-note')).includes('V6 position'), 'adult pad wording unchanged');
+    check((await text(q, '#pad-note')).includes('directly below the armpit in the mid-axillary line'), 'adult pad wording follows RCUK 2025 ALS');
     await q.click('#deliver-shock-btn'); await q.click('#rosc-btn');
     { const pr = await text(q, '#guidance-content');
       check(pr.includes('Maintain normoglycaemia') && !pr.includes('4-10 mmol'), 'adult post-ROSC: glucose wording follows RCUK 2025 (no numeric range)', pr);
@@ -485,6 +485,19 @@ for (const file of FILES) {
 
   // --- Special Circs cards in PLS / NLS mode: paediatric doses from the weight, never adult doses
   {
+    // Hypokalaemia in PLS: RCUK 2025 PLS wording, 1 mmol/kg potassium (max 30 mmol), never the adult 20 mmol + 10 mmol
+    const q = await fresh();
+    await q.click('button[data-mode="PAEDS"]');
+    await q.fill('#input-weight', '20'); await q.locator('#input-weight').blur();
+    await q.click('#special-circs-tab'); await q.click('[data-circ="hypokalaemia"]');
+    let hk = await text(q, '[data-circ="hypokalaemia"]');
+    check(hk.includes('potassium 20 mmol (1 mmol/kg, max 30 mmol) IV at 2 mmol/min for 10 min') && !hk.includes('over 2–3 min'), 'PLS hypokalaemia at 20 kg: 20 mmol, RCUK PLS rate', hk);
+    await q.click('#guidance-tab');
+    await q.fill('#input-weight', '45'); await q.locator('#input-weight').blur();
+    hk = await text(q, '[data-circ="hypokalaemia"]');
+    check(hk.includes('potassium 30 mmol (1 mmol/kg, max 30 mmol)'), 'PLS hypokalaemia: capped at 30 mmol', hk);
+  }
+  {
     const q = await fresh();
     await q.click('button[data-mode="PAEDS"]');
     await q.click('#special-circs-tab'); await q.click('[data-circ="hyperkalaemia"]');
@@ -500,7 +513,8 @@ for (const file of FILES) {
     check(hk.includes('insulin 10 units') && hk.includes('glucose 250 ml'), 'PLS hyperkalaemia: insulin and glucose capped (10 units, 250 ml)', hk);
     await q.fill('#input-weight', '20'); await q.locator('#input-weight').blur();
     await q.click('#special-circs-tab');
-    for (const id of ['pe', 'trauma', 'anaphylaxis', 'pregnancy', 'toxins', 'asthma', 'drowning']) await q.click(`[data-circ="${id}"]`);
+    // 600 ms apart: the cards move up as each is chosen, and a second tap on the same spot within 500 ms is ignored (double-tap guard)
+    for (const id of ['pe', 'trauma', 'anaphylaxis', 'pregnancy', 'toxins', 'asthma', 'drowning']) { await q.click(`[data-circ="${id}"]`); await q.waitForTimeout(600); }
     const all = await text(q, '#special-circs-content');
     check(all.includes('alteplase 6–10 mg (0.3–0.5 mg/kg, max 50 mg)') && all.includes('Tranexamic acid 300–400 mg') && all.includes('cardiac arrest dose: 200 mcg') && all.includes('200 ml (10 ml/kg) boluses'), 'PLS cards: weight-based alteplase, tranexamic acid, adrenaline and fluid', all);
     check(!all.includes('1mg IV') && !all.includes('ALS doses') && !all.includes('calcium chloride'), 'PLS cards: no adult doses', all);
@@ -671,7 +685,7 @@ for (const file of FILES) {
     let g = await text(q, '#guidance-content');
     check(await q.locator('[data-banner="trauma"] [data-action="path-tick"]').count() === 8, 'trauma: all eight interventions can be ticked from the banner');
     check(g.includes('traumatic arrest: reversible causes first') && !g.includes('Give adrenaline 1 mg (non-shockable'), 'trauma: adrenaline prompt kept but demoted', g);
-    check(g.includes('elapsed time from loss of vital signs no longer than 15 min'), 'trauma: thoracotomy criteria shown', g);
+    check(g.includes('elapsed time from loss of vital signs less than 15 min'), 'trauma: thoracotomy criteria shown', g);
     check(!/4th|5th|intercostal/i.test(await text(q, '[data-banner="trauma"]')), 'trauma: no thoracostomy site named');
     await q.waitForTimeout(600); // the banner button sits where the rhythm button was: a tap there within half a second is ignored
     await q.click('[data-banner="trauma"] [data-step="thor-l"]'); await q.click('[data-banner="trauma"] [data-step="thor-r"]');
@@ -707,7 +721,7 @@ for (const file of FILES) {
     await q.fill('#input-weight', '20'); await q.locator('#input-weight').blur();
     await q.click('#special-circs-tab');
     const ids = await q.locator('#special-circs-content [data-circ]').evaluateAll(els => els.map(e => e.dataset.circ));
-    check(ids.length === 9 && !['last', 'mh', 'cardiac-surgery', 'cath-lab', 'dialysis', 'lvad', 'hypokalaemia', 'hyperthermia', 'coronary'].some(i => ids.includes(i)), 'PLS chooser: adult-only pathways are not offered', ids.join());
+    check(ids.length === 10 && ids.includes('hypokalaemia') && !['last', 'mh', 'cardiac-surgery', 'cath-lab', 'dialysis', 'lvad', 'hyperthermia', 'coronary'].some(i => ids.includes(i)), 'PLS chooser: adult-only pathways are not offered; hypokalaemia has PLS wording', ids.join());
     check(await q.isHidden('#circ-count'), 'PLS: adult-only pathways chosen earlier are not counted');
     await q.click('#guidance-tab'); await q.click('#start-arrest-btn'); await q.click('#rhythm-vf-btn');
     check(await q.isHidden('#stack-note'), 'PLS: no stacked shocks');
