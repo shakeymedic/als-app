@@ -483,6 +483,22 @@ for (const file of FILES) {
     check((await text(q, '#timer-subline')).includes('DUE') && (await text(q, '#guidance-content')).includes('every 6–10 min'), 'adult hypothermia 30–35: adrenaline due at 6 min (unchanged)');
   }
 
+  // --- PLS: bradycardia < 60 with poor perfusion is a non-shockable rhythm (RCUK 2025 PLS); button only in PLS mode
+  {
+    let q = await fresh();
+    await q.click('#start-arrest-btn');
+    check(!(await q.isVisible('#rhythm-brady-btn')), 'adult mode: no bradycardia rhythm button');
+    q = await fresh();
+    await q.click('button[data-mode="PAEDS"]');
+    await q.fill('#input-weight', '20'); await q.locator('#input-weight').blur();
+    await q.click('#start-arrest-btn');
+    check(await q.isVisible('#rhythm-brady-btn'), 'PLS mode: bradycardia rhythm button shown');
+    await q.click('#rhythm-brady-btn');
+    check(await S(q, () => state.currentRhythm + ',' + state.isCprInProgress) === 'NON_SHOCKABLE,true', 'PLS bradycardia: non-shockable, CPR restarts', await S(q, () => state.currentRhythm + ',' + state.isCprInProgress));
+    check((await log(q)).includes('Rhythm: Bradycardia < 60/min with poor perfusion (non-shockable)'), 'PLS bradycardia: logged', await log(q));
+    check(q.errs.length === 0, 'no page errors (PLS bradycardia)', q.errs.join(' | '));
+  }
+
   // --- Special Circs cards in PLS / NLS mode: paediatric doses from the weight, never adult doses
   {
     // Hypokalaemia in PLS: RCUK 2025 PLS wording, 1 mmol/kg potassium (max 30 mmol), never the adult 20 mmol + 10 mmol

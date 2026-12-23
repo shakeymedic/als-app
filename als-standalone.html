@@ -878,7 +878,10 @@
             VF: { label: 'VF', shockable: true },
             PVT: { label: 'Pulseless VT', shockable: true },
             PEA: { label: 'PEA', shockable: false },
-            ASYS: { label: 'Asystole', shockable: false }
+            ASYS: { label: 'Asystole', shockable: false },
+            // RCUK 2025 PLS: non-shockable rhythms are bradycardia (with poor perfusion), PEA and asystole;
+            // start compressions if < 60 min-1 with signs of poor perfusion despite adequate respiratory support.
+            BRADY: { label: 'Bradycardia < 60/min with poor perfusion', shockable: false, paedsOnly: true }
         };
 
         // ---------------------------------------------------------------------------
@@ -1888,6 +1891,7 @@
                                         <div class="grid grid-cols-2 gap-2">
                                             <button id="rhythm-pea-btn" data-action="rhythm" data-rhythm="PEA" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-6 px-2 rounded-lg text-lg shadow-md">PEA</button>
                                             <button id="rhythm-asys-btn" data-action="rhythm" data-rhythm="ASYS" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-6 px-2 rounded-lg text-lg shadow-md">Asystole</button>
+                                            ${state.mode === 'PAEDS' ? '<button id="rhythm-brady-btn" data-action="rhythm" data-rhythm="BRADY" class="col-span-2 bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-2 rounded-lg text-base shadow-md">Brady &lt; 60 + poor perfusion</button>' : ''}
                                         </div>
                                     </div>
                                 </div>
@@ -2429,7 +2433,7 @@
 
         const handleRhythmChoice = (code) => {
             const r = RHYTHMS[code];
-            if (!r || state.currentStep !== 'ASSESS_RHYTHM') return;
+            if (!r || state.currentStep !== 'ASSESS_RHYTHM' || (r.paedsOnly && state.mode !== 'PAEDS')) return;
             const u = beginUndo(`rhythm ${r.label}`);
             state.currentRhythm = r.shockable ? 'SHOCKABLE' : 'NON_SHOCKABLE';
             addLog(`Rhythm: ${r.label} (${r.shockable ? 'shockable' : 'non-shockable'})`, { type: 'rhythm', rhythm: r.label });
