@@ -26,13 +26,19 @@ for (const file of FILES) {
   console.log(`\n${file}`);
   const url = 'file://' + path.join(root, file);
 
+  const open = [];
   const fresh = async ({ width = 1280, height = 900, keepStorageFrom = null } = {}) => {
     const ctx = keepStorageFrom || await browser.newContext({ viewport: { width, height } });
+
     await ctx.route(/^https?:/, r => r.abort()); // offline
-    const p = await ctx.newPage();
+    const p = await ctx.newPage(); p.setDefaultTimeout(5000);
     p.errs = [];
     p.on('pageerror', e => p.errs.push(e.message));
     p.on('console', m => { if (m.type() === 'error' && !/ERR_FAILED|net::/.test(m.text())) p.errs.push(m.text()); });
+    // Pages from earlier tests stay open with their clocks running, and an unanswered rhythm check repeats its tone.
+    // Dozens of them beeping at once overload the audio device, so pages that are well behind have their beeps silenced.
+    open.push(p);
+    while (open.length > 8) await open.shift().evaluate(() => { audio.beep = () => {}; }).catch(() => {});
     await p.clock.install();
     await p.goto(url);
     await p.waitForTimeout(100);
@@ -127,7 +133,7 @@ for (const file of FILES) {
 
   // New Patient uses in-page dialog (works where confirm() is blocked)
   await p.click('#reset-app-btn');
-  await dialogChoose(p, 'Clear record');
+  await dialogChoose(p, 'Close record');
   check(await S(p, () => state.currentStep === 'START' && !state.startTime), 'New Patient resets via in-page dialog');
 
   // --- Reset cycle timer cannot flip ROSC / START screens
@@ -336,7 +342,7 @@ for (const file of FILES) {
   await p.fill('#weight-change-input', '1.2'); await p.click('#weight-change-set');
   check((await log(p)).some(m => m.startsWith('Weight corrected: 3.5 kg (assumed – not entered) → 1.2 kg (entered)')), 'NLS: weight correction logged');
   check((await text(p, '#patient-info-display')).includes('24 mcg'), 'NLS: quick reference recalculated (20 mcg/kg)');
-  check((await text(p, '#interventions-buttons-grid')).includes('Adrenaline 0.24ml'), 'NLS: drug buttons recalculated');
+  check((await text(p, '#interventions-buttons-grid')).includes('0.24ml of 1:10,000'), 'NLS: drug buttons recalculated', await text(p, '#interventions-buttons-grid'));
   { const ctxN = p.context(); const pN = await ctxN.newPage(); pN.errs = []; pN.on('pageerror', e => pN.errs.push(e.message)); await pN.goto(url);
     check(await S(pN, () => state.patientWeight) === 1.2, 'NLS: corrected weight survives a page reload'); check(pN.errs.length === 0, 'no page errors (NLS reload)', pN.errs.join(' | ')); await pN.close(); }
   check(p.errs.length === 0, 'no page errors (NLS weight correction)', p.errs.join(' | '));
@@ -550,9 +556,10 @@ for (const file of FILES) {
     await q.click('#special-circs-tab'); await q.click('[data-circ="hyperkalaemia"]');
     const hk = await text(q, '[data-circ="hyperkalaemia"]');
     check(hk.includes('soluble insulin 10 units with glucose 25 g') && hk.includes('Calcium chloride 10% 10 ml') && hk.includes('Sodium bicarbonate 50 mmol'), 'adult hyperkalaemia pathway: RCUK 2025 doses', hk);
-    await q.click('#guidance-tab'); await q.click('button[data-mode="NEO"]'); await q.click('#special-circs-tab');
-    const neo = await text(q, '#special-circs-content');
-    check(neo.includes('Not part of the RCUK newborn life support') && !/\d+ ?(mg|units|mmol|mcg|ml)\b/.test(neo) && await q.locator('#special-circs-content [data-circ]').count() === 0, 'NLS mode: no pathways and no adult or paediatric doses', neo);
+    await q.click('#guidance-tab'); await q.click('button[data-mode="NEO"]');
+    check(await q.isHidden('#special-circs-tab'), 'NLS mode: the Special circumstances tab is hidden');
+    const neo = await S(q, () => document.getElementById('special-circs-content').textContent);
+    check(!/\d+ ?(mg|units|mmol|mcg|ml)\b/.test(neo) && await q.locator('#special-circs-content [data-circ]').count() === 0, 'NLS mode: no pathways and no adult or paediatric doses', neo);
     check(await q.isHidden('#circ-count'), 'NLS mode: no active-pathway count on the tab');
   }
 
@@ -722,9 +729,9 @@ for (const file of FILES) {
     const q = await fresh();
     await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
     await q.check('input[data-cause="Toxins"][data-kind="likely"]');
-    check(await q.isVisible('#app-dialog') && (await text(q, '#app-dialog')).includes('Local anaesthetic toxicity'), 'likely cause "Toxins" offers the toxin pathways');
+    check(await q.isHidden('#app-dialog') && (await text(q, '#path-offer')).includes('Local anaesthetic toxicity'), 'likely cause "Toxins" offers the toxin pathways in a strip, with no dialog');
     check(await S(q, () => Object.keys(state.specialCircs).length) === 0, 'offered pathway is not started automatically');
-    await dialogChoose(q, 'Toxins');
+    await q.click('#path-offer button:has-text("Toxins")');
     check(await S(q, () => !!state.specialCircs.toxins), 'chosen offer starts the pathway');
     const tox = await text(q, '[data-circ="toxins"]');
     check(tox.includes('TOXBASE') && !/\d+ ?(mg|mcg|units|mmol)\b/.test(tox), 'toxins pathway: no antidote doses', tox);
@@ -815,8 +822,12 @@ for (const file of FILES) {
   await p.clock.runFor(10000);
   check((await flash()).includes('now') && (await text(p, '#check-banner-title')).includes('CHECK RHYTHM NOW'), 'flash + "check rhythm now" when the cycle ends');
   let said = await p.evaluate(() => window.__said);
+  check(said.filter(t => t === 'Adrenaline due.').length === 1, 'adrenaline falling due is spoken once', JSON.stringify(said));
+  said = said.filter(t => t !== 'Adrenaline due.');
   check(said[0].startsWith('Rhythm and pulse check in 15 seconds') && ['10', '5', '4', '3', '2', '1'].every(n => said.includes(n)) && said.at(-1).includes('Check rhythm now'), 'spoken countdown 15, 10, 5-1 then "check rhythm now"', JSON.stringify(said));
   await p.click('#rhythm-vf-btn');
+  check(await S(p, () => state.currentStep) === 'ASSESS_RHYTHM', 'a tap in the first 0.6 s after the screen changes by itself is ignored');
+  await p.clock.runFor(700); await p.click('#rhythm-vf-btn');
   check(!(await flash()).match(/warn|count|now/) && await p.isHidden('#check-banner'), 'alert clears once the rhythm is chosen');
   await p.click('#deliver-shock-btn'); await p.clock.runFor(110000); await p.click('#rosc-btn');
   check(!(await flash()).match(/warn|count|now/) && await p.isHidden('#check-banner'), 'alert clears on ROSC mid-countdown');
@@ -942,7 +953,7 @@ for (const file of FILES) {
   // --- 4 am review quick wins: one ROSC button, plainer words, Undo away from End Arrest, dimmed drugs
   {
     const q = await fresh();
-    check((await text(q, '#start-arrest-btn')).trim() === 'Start arrest' && (await text(q, '#pre-arrested-btn')).includes('Already in arrest'), 'start screen uses the plainer button words');
+    check((await text(q, '#start-arrest-btn')).trim() === 'Start adult arrest' && (await text(q, '#pre-arrested-btn')).includes('Already in arrest'), 'start screen uses the plainer button words');
     await q.click('#start-arrest-btn');
     check(await q.isHidden('#rosc-btn') && await q.isVisible('#assess-rosc-btn'), 'rhythm check shows one ROSC button, in the guidance');
     await q.click('#log-tab');
@@ -995,7 +1006,7 @@ for (const file of FILES) {
   {
     const H = 915;
     let q = await fresh({ width: 412, height: H });
-    check(await q.isHidden('#phone-bar') && await q.isVisible('#reset-app-btn'), 'phone start screen: no bar, title row showing');
+    check(await q.isHidden('#phone-bar') && await q.isVisible('#practice-btn') && await q.isHidden('#reset-app-btn'), 'phone start screen: no bar, title row showing with Practice (New Patient appears once a record is open)');
     await q.click('#start-arrest-btn');
     check(await q.isVisible('#bar-rosc') && await q.isHidden('#assess-rosc-btn') && await q.isHidden('#rosc-btn') && await q.isHidden('#reset-app-btn'), 'phone rhythm check: one ROSC button (in the bar) and the title row folded away');
     await q.click('#rhythm-pea-btn');
@@ -1013,9 +1024,12 @@ for (const file of FILES) {
     await q.waitForTimeout(600); await q.click('#bar-more'); await q.waitForTimeout(700);
     check(await S(q, () => { const r = document.querySelector('button[data-intervention="airway_ett"]').getBoundingClientRect(); return r.top > 0 && r.bottom < innerHeight - 84; }), 'bar: More brings the airway and drug buttons into view');
     await q.click('#bar-rosc');
-    const post = await S(q, () => ({ outcome: state.outcome, bar: !!document.getElementById('phone-bar').offsetParent, re: Math.round(document.getElementById('rearrest-btn').getBoundingClientRect().top + scrollY), header: !!document.getElementById('reset-app-btn').offsetParent, open: document.querySelectorAll('details.rosc-sec[open]').length, secs: document.querySelectorAll('details.rosc-sec').length }));
-    check(post.outcome === 'ROSC' && !post.bar && post.header, 'after ROSC the bar goes and the title row returns', JSON.stringify(post));
-    check(post.re < 400, 'after ROSC on a phone, Re-arrest is on the first screen under the timer', String(post.re));
+    const post = await S(q, () => ({ outcome: state.outcome, bar: getComputedStyle(document.getElementById('phone-bar')).display !== 'none', re: Math.round(document.getElementById('bar-rearrest').getBoundingClientRect().top), end: Math.round(document.getElementById('bar-end').getBoundingClientRect().left - document.getElementById('bar-rearrest').getBoundingClientRect().right), drugs: !!document.getElementById('bar-adrenaline').offsetWidth, inPage: !!document.getElementById('rearrest-btn').offsetWidth, header: !!document.getElementById('reset-app-btn').offsetParent, open: document.querySelectorAll('details.rosc-sec[open]').length, secs: document.querySelectorAll('details.rosc-sec').length }));
+    check(post.outcome === 'ROSC' && post.bar && !post.drugs && post.header, 'after ROSC the bar changes to Re-arrest and End, and the title row returns', JSON.stringify(post));
+    check(post.re > H - 110 && !post.inPage && post.end >= 60, 'after ROSC on a phone, Re-arrest is in the bottom bar, with End well away from it', JSON.stringify(post));
+    await q.waitForTimeout(600); await q.click('#bar-rearrest');
+    check(await S(q, () => state.outcome) === 'ONGOING' && await q.isVisible('#bar-rosc'), 'bar Re-arrest restarts the arrest and brings the drug bar back');
+    await q.waitForTimeout(600); await q.click('#rhythm-pea-btn'); await q.waitForTimeout(600); await q.click('#bar-rosc');
     check(post.secs === 5 && post.open === 0, 'after ROSC on a phone, the five care sections are closed headings');
     await q.click('details.rosc-sec summary');
     check(await S(q, () => document.querySelectorAll('details.rosc-sec[open]').length) === 1, 'a post-ROSC heading opens on a tap');
@@ -1072,7 +1086,7 @@ for (const file of FILES) {
     q = await fresh({ width: 915, height: 412 });
     await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
     await q.evaluate(() => window.scrollTo(0, 500));
-    check(await S(q, () => document.getElementById('timer-container').getBoundingClientRect().top) < 0, 'phone on its side: the timer scrolls with the page (too short to pin)');
+    check(await S(q, () => { const t = document.getElementById('timer-container').getBoundingClientRect(), m = document.getElementById('main-panel').getBoundingClientRect(); return t.top >= 0 && t.bottom <= innerHeight && t.right <= m.left; }), 'phone on its side: the timer stays pinned in a left column beside the guidance');
 
     q = await fresh({ width: 1024, height: 690 });
     await q.click('#start-circs-btn'); await q.click('[data-circ="trauma"]'); await q.click('#guidance-tab');
@@ -1102,13 +1116,17 @@ for (const file of FILES) {
     await q.click('button[data-drug="adrenaline"]');
     const t0 = await S(q, () => state.log.find(e => e.key === 'adrenaline').t);
     await q.click('#log-tab');
-    await q.click('#log-list [data-earlier] >> nth=0');
     await q.waitForTimeout(600);
-    await q.click('#log-list [data-earlier] >> nth=0');
-    const adr = await S(q, () => { const e = state.log.find(x => x.key === 'adrenaline'); return { t: e.t, loggedAt: e.loggedAt, fixes: state.log.filter(x => x.type === 'correction' && x.message.startsWith('Time corrected')).length }; });
-    check(adr.t === t0 - 120000 && adr.loggedAt === t0 && adr.fixes === 2, 'a late entry can be moved back a minute at a time; the logged time is kept and each move is recorded', JSON.stringify(adr));
+    await q.click('#log-list [data-earlier] >> nth=0'); await q.waitForTimeout(600);
+    check((await q.locator('#app-dialog-buttons button').allInnerTexts()).join('|') === '1 min|2 min|Cancel', 'back-timing offers only the amounts that fit before the start', (await q.locator('#app-dialog-buttons button').allInnerTexts()).join('|'));
+    await dialogChoose(q, '1 min'); await q.waitForTimeout(600);
+    await q.click('#log-list [data-earlier] >> nth=0'); await q.waitForTimeout(600);
+    await dialogChoose(q, '1 min'); await q.waitForTimeout(600);
+    const adr = await S(q, () => { const e = state.log.find(x => x.key === 'adrenaline'); return { t: e.t, loggedAt: e.loggedAt, fixes: state.log.filter(x => x.type === 'correction' && x.message.startsWith('Time corrected')).length, msg: state.log.find(x => x.message.startsWith('Time corrected')).message }; });
+    check(adr.t === t0 - 120000 && adr.loggedAt === t0 && adr.fixes === 1, 'a late entry can be moved back more than once; the logged time is kept and there is one correction line', JSON.stringify(adr));
+    check(await S(q, () => { const l = [...document.querySelectorAll('#log-list > div')].map(d => d.textContent); const a = l.findIndex(x => x.includes('Adrenaline 1 mg given')), r = l.findIndex(x => x.includes('CPR cycle 2 started')); return a >= 0 && r >= 0 && a < r; }), 'the log is shown in order of event time, so a back-timed dose moves up');
     check((await text(q, '#timer-subline')).includes('last 02:0'), 'the adrenaline clock counts from the corrected time', await text(q, '#timer-subline'));
-    check(await q.locator('#log-list [data-earlier]').count() === 1, 'only drug, airway, access and note lines can be back-timed');
+    check(await q.locator('#log-list [data-earlier]').count() === 1, 'only drug, shock, airway, access, note and ROSC lines can be back-timed');
     const rec = await S(q, () => buildRecordText());
     check(rec.includes('(time corrected; logged '), 'the record marks a corrected time');
     await q.click('#view-summary-btn');
@@ -1124,6 +1142,385 @@ for (const file of FILES) {
     await q.click('#share-record-btn');
     check(await S(q, () => typeof window.__sent === 'string' && window.__sent.includes('RESUSCITATION RECORD')), 'Android app: Share goes through the app');
     check(q.errs.length === 0, 'no page errors (share and back-timing)', q.errs.join(' | '));
+  }
+
+  // --- Committee safety fixes (December 2026)
+  {
+    // ROSC pressed by mistake can be taken back for 30 s, and the cycle carries on where it was
+    let q = await fresh();
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
+    await q.clock.runFor(30000);
+    const before = await S(q, () => ({ step: state.currentStep, ends: state.cycleEndsAt, cycles: state.cprCycles }));
+    await q.click('#rosc-btn');
+    check(await S(q, () => state.currentStep) === 'POST_ROSC' || await S(q, () => !!state.roscTime), 'ROSC recorded');
+    check((await text(q, '#undo-btn')).includes('Undo ROSC') && await q.isVisible('#undo-btn'), 'Undo ROSC offered after ROSC');
+    await q.clock.runFor(5000);
+    await q.click('#undo-btn');
+    const after = await S(q, () => ({ step: state.currentStep, ends: state.cycleEndsAt, cycles: state.cprCycles }));
+    check(after.step === before.step && after.ends === before.ends && after.cycles === before.cycles, 'Undo ROSC puts the arrest back with the same cycle timer', JSON.stringify([before, after]));
+    check(await S(q, () => state.log.some(e => e.voided && /ROSC/.test(e.message))), 'the mistaken ROSC line is kept in the log, marked as an error');
+    await q.clock.runFor(1000);
+    await q.click('#rosc-btn'); await q.clock.runFor(31000);
+    check(await q.isHidden('#undo-btn') || !(await text(q, '#undo-btn')).includes('Undo ROSC'), 'Undo ROSC goes after 30 seconds');
+    check(q.errs.length === 0, 'no page errors (undo ROSC)', q.errs.join(' | '));
+
+    // A finished record is never overwritten without being kept
+    q = await fresh();
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
+    await q.click('#interventions-buttons-grid button[data-drug="adrenaline"]'); await q.clock.runFor(1000);
+    const firstStart = await S(q, () => state.startTime);
+    await q.click('#reset-app-btn'); await dialogChoose(q, 'Close record');
+    check(await S(q, () => loadArchive().length) === 1, 'New Patient keeps the closed record on the device');
+    check(await S(q, () => state.mode) === 'ADULT' && await S(q, () => sound.on), 'New Patient starts as Adult with sound on');
+    check(await q.isVisible('#earlier-records'), 'start screen lists earlier records');
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-vf-btn'); await q.clock.runFor(1000);
+    const ctx2 = q.context(); const q2 = await fresh({ keepStorageFrom: ctx2 });
+    check(await S(q2, () => !!pendingRestore || !!state.startTime), 'second record is still there after a reload');
+    await q2.click('#reset-app-btn'); await dialogChoose(q2, 'Close record');
+    check(await S(q2, () => loadArchive().length) === 2, 'both closed records are kept');
+    await q2.click('#earlier-records summary');
+    await q2.locator(`[data-action="open-archived"][data-start="${firstStart}"]`).click();
+    const opened = await S(q2, () => state.startTime);
+    check(opened === firstStart, 'an earlier record can be opened again', JSON.stringify([opened, firstStart]));
+    check(await S(q2, () => loadArchive().length) === 1 && await S(q2, () => state.counts.adrenaline) === 1, 'the opened record has its doses and leaves the other one stored');
+    check(q2.errs.length === 0, 'no page errors (earlier records)', q2.errs.join(' | '));
+
+    // An unanswered rhythm check keeps asking, and counts how overdue it is
+    q = await fresh();
+    await q.evaluate(() => { window.__said = []; const o = voice.say.bind(voice); voice.say = (t, u) => { window.__said.push(t); return o(t, u); }; });
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
+    await q.clock.runFor(121000);
+    check(await S(q, () => state.currentStep) === 'ASSESS_RHYTHM' && await S(q, () => !!state.checkDueAt), 'cycle end records when the check fell due');
+    await q.clock.runFor(45000);
+    const od = await text(q, '#timer-container');
+    check(/overdue/i.test(od) && /\+0:4\d|\+00:4\d/.test(od), 'timer shows the rhythm check as overdue with a count-up', od.replace(/\s+/g, ' ').slice(0, 160));
+    check(await S(q, () => window.__said.filter(t => /overdue/i.test(t)).length) >= 1, 'overdue rhythm check is spoken again');
+    await q.click('#rhythm-pea-btn');
+    check(await S(q, () => state.checkDueAt) === null && !/overdue/i.test(await text(q, '#timer-container')), 'overdue state clears when the rhythm is chosen');
+    check(q.errs.length === 0, 'no page errors (overdue check)', q.errs.join(' | '));
+
+    // Phone: the left edge of a drug button records a dose (no hidden "remove" zone), and Undo is offered instead
+    q = await fresh({ width: 412, height: 915 });
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
+    await q.click('#bar-adrenaline'); await q.clock.runFor(700);
+    check(await S(q, () => state.counts.adrenaline) === 1, 'phone: adrenaline logged from the bar');
+    check(await q.isVisible('#toast-action') && (await text(q, '#toast-action')).includes('Undo'), 'a toast with Undo follows a logged dose');
+    await q.click('#toast-action');
+    check(await S(q, () => state.counts.adrenaline) === 0 && await S(q, () => state.log.some(e => e.voided && /Adrenaline/.test(e.message))), 'Undo on the toast voids the dose');
+    await q.clock.runFor(700);
+    await q.click('#bar-more').catch(() => {});
+    const ab = await q.locator('#interventions-buttons-grid button[data-drug="adrenaline"]').boundingBox();
+    if (ab) {
+      const adr = () => q.locator('#interventions-buttons-grid button[data-drug="adrenaline"]');
+      await q.clock.runFor(700); await adr().click({ position: { x: 8, y: 20 } }); await q.clock.runFor(700);
+      await adr().click({ position: { x: 8, y: 20 } });
+      check(await S(q, () => state.counts.adrenaline) === 2, 'phone: two taps on the left edge of the adrenaline button log two doses, none removed', String(await S(q, () => state.counts.adrenaline)));
+    }
+    check(q.errs.length === 0, 'no page errors (undo toast)', q.errs.join(' | '));
+
+    // "error" on a log line voids a dose and the warning that came with it
+    q = await fresh();
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-vf-btn'); await q.click('#deliver-shock-btn');
+    await q.click('#interventions-buttons-grid button[data-drug="amiodarone"]');
+    check(/before the 3rd shock/.test(await text(q, '#toast-text')), 'early amiodarone says it was logged before the 3rd shock', await text(q, '#toast-text'));
+    const warned = await S(q, () => state.log.filter(e => e.warnFor).length);
+    await q.click('#log-tab'); await q.locator('[data-void-entry]:visible').first().click();
+    check(await S(q, () => state.counts.amiodarone) === 0, 'log "error" link removes the dose from the count');
+    check(warned === 0 || await S(q, () => state.log.filter(e => e.warnFor).every(e => e.voided)), 'the warning attached to a voided dose is voided too');
+    check(q.errs.length === 0, 'no page errors (void entry)', q.errs.join(' | '));
+
+    // A tap that lands just as the screen changes by itself is ignored; the same tap a moment later counts
+    q = await fresh({ width: 412, height: 915 });
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
+    await q.clock.runFor(120500);
+    const n0 = await S(q, () => state.log.length);
+    await q.mouse.click(206, 300);
+    check(await S(q, () => state.log.length) === n0 && await S(q, () => state.currentStep) === 'ASSESS_RHYTHM', 'tap in the first 0.6 s after the cycle ends does nothing');
+    check(await S(q, () => window.scrollY) === 0, 'cycle end scrolls the phone to the top');
+
+    // Suggested pathway is a strip in the page, not a dialog over the screen
+    q = await fresh({ width: 412, height: 915 });
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
+    await q.locator('#cause-chips button').first().click();
+    check(await q.isHidden('#app-dialog') , 'phone: tapping a cause chip opens no dialog');
+    if (await q.locator('#path-offer').count()) {
+      await q.click('#path-offer [data-action="offer-dismiss"]');
+      check(await q.locator('#path-offer').count() === 0, '"No pathway" removes the strip');
+    }
+    check(q.errs.length === 0, 'no page errors (pathway strip)', q.errs.join(' | '));
+
+    // Child with no weight: "Given" in the prompt still logs the dose
+    q = await fresh();
+    await q.click('button[data-mode="PAEDS"]');
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
+    await q.locator('[data-action="give"]').first().click();
+    check(await S(q, () => state.counts.adrenaline) === 1, 'child, no weight: Given logs adrenaline');
+    check(q.errs.length === 0, 'no page errors (child no weight)', q.errs.join(' | '));
+
+    // Typing a weight then tapping Start straight away starts the arrest on that one tap
+    q = await fresh({ width: 412, height: 915 });
+    await q.click('button[data-mode="PAEDS"]');
+    await q.locator('#input-weight').pressSequentially('20');
+    await q.click('#start-arrest-btn');
+    check(await S(q, () => !!state.startTime) && await S(q, () => Number(state.patientWeight)) === 20, 'child: Start works on the first tap after typing a weight', JSON.stringify(await S(q, () => [state.startTime, state.patientWeight])));
+
+    // Newborn, chest not moving: the button to carry on is on screen without scrolling
+    q = await fresh({ width: 412, height: 915 });
+    await q.click('button[data-mode="NEO"]'); await q.click('#start-arrest-btn');
+    await q.clock.runFor(700); await q.click('#neo-inflation-btn'); await q.clock.runFor(700);
+    const cnm = q.locator('#neo-chest-btn');
+    if (await cnm.count()) {
+      await cnm.click(); await q.clock.runFor(700);
+      const rb = await q.locator('button:has-text("Inflation breaths repeated")').first().boundingBox();
+      const sy = await S(q, () => window.scrollY);
+      check(rb && rb.y + rb.height <= 915 - 70 && rb.y >= 0, 'newborn chest not moving: "Inflation breaths repeated" is on screen', JSON.stringify([rb, sy]));
+    } else check(false, 'newborn: Chest not moving button found');
+    check(q.errs.length === 0, 'no page errors (newborn chest)', q.errs.join(' | '));
+
+    // Sound off shows beside the timer; a failed screen lock is said out loud on the page
+    q = await fresh();
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
+    check(await q.isHidden('#mute-chip'), 'no "Sound off" chip while sound is on');
+    await q.click('#sound-btn');
+    check(await q.isVisible('#mute-chip'), '"Sound off" chip shows beside the timer when muted');
+    await q.click('#mute-chip');
+    check(await S(q, () => sound.on) && await q.isHidden('#mute-chip'), 'tapping the chip turns sound back on');
+    await q.evaluate(() => { wakeFailed = true; updateWakeWarning(); });
+    check(await q.isVisible('#wake-warning'), 'warning shows when the screen cannot be kept awake');
+    check(q.errs.length === 0, 'no page errors (sound chip)', q.errs.join(' | '));
+  }
+
+  // --- Committee phone fixes (December 2026)
+  {
+    const th = q => S(q, () => Math.round(document.getElementById('timer-container').getBoundingClientRect().height));
+    let q = await fresh({ width: 412, height: 915 });
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-vf-btn'); await q.clock.runFor(700);
+    await q.click('#deliver-shock-btn'); await q.clock.runFor(700);
+    const h1 = await th(q);
+    await q.click('#bar-adrenaline'); await q.clock.runFor(7000);
+    const h2 = await th(q);
+    await q.click('#bar-more'); await q.clock.runFor(500);
+    const sh = await S(q, () => { const r = document.querySelector('button[data-intervention="airway_ett"]').getBoundingClientRect(), bar = document.getElementById('phone-bar').getBoundingClientRect(); return { open: document.body.classList.contains('sheet-open'), y: scrollY, ok: r.top > 0 && r.bottom < bar.top }; });
+    check(sh.open && sh.y === 0 && sh.ok, 'phone: More opens a sheet over the guidance without scrolling the page', JSON.stringify(sh));
+    check(await q.isVisible('#sheet-check-btn'), 'sheet has "Check rhythm now"');
+    await q.clock.runFor(100000);
+    check((await text(q, '#timer-alert')).includes('NEXT COMPRESSOR READY') && await q.isHidden('#check-banner'), 'phone: countdown message is in the timer card, no banner over the tabs');
+    const h3 = await th(q);
+    await q.clock.runFor(15000);
+    check(await S(q, () => !document.body.classList.contains('sheet-open') && state.currentStep === 'ASSESS_RHYTHM'), 'the sheet closes itself at the rhythm check');
+    await q.clock.runFor(200000);
+    const h4 = await th(q);
+    check(h1 === h2 && h2 === h3 && h3 === h4, 'phone: the timer card keeps one height (Undo, adrenaline line, countdown, adrenaline due)', JSON.stringify([h1, h2, h3, h4]));
+    await q.click('#rhythm-pea-btn'); await q.clock.runFor(700);
+    await q.click('#bar-more'); await q.clock.runFor(700); await q.click('#sheet-check-btn');
+    check(await S(q, () => state.currentStep) === 'ASSESS_RHYTHM' && await S(q, () => !document.body.classList.contains('sheet-open')), 'sheet: Check rhythm now goes to the rhythm check');
+    await q.clock.runFor(700); await q.click('#rhythm-pea-btn'); await q.clock.runFor(700);
+    const gb = await q.locator('[data-action="give"]').first().boundingBox();
+    check(gb && gb.height >= 48 && /adrenaline/.test(await q.locator('[data-action="give"]').first().innerText()), 'phone: "Given" in a prompt is 48 px high and names the drug', JSON.stringify(gb));
+    await q.click('#log-tab'); await q.focus('#log-note-input');
+    check(await S(q, () => getComputedStyle(document.getElementById('phone-bar')).display) === 'none', 'phone: the bar hides while a note is typed');
+    await q.evaluate(() => document.activeElement.blur());
+    check(await S(q, () => getComputedStyle(document.getElementById('phone-bar')).display) !== 'none', 'and comes back afterwards');
+    check(q.errs.length === 0, 'no page errors (phone fixes)', q.errs.join(' | '));
+
+    q = await fresh({ width: 360, height: 640 });
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-vf-btn'); await q.clock.runFor(700);
+    const sb = await S(q, () => { const r = document.getElementById('deliver-shock-btn').getBoundingClientRect(), bar = document.getElementById('phone-bar').getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom), Math.round(bar.top)]; });
+    check(sb[0] > 0 && sb[1] < sb[2], 'small phone (360×640): the shock button is fully on screen above the bar', JSON.stringify(sb));
+    check(await S(q, () => [...document.querySelectorAll('#phone-bar button')].every(b => b.scrollWidth <= b.clientWidth + 1)), 'small phone: bar labels fit their buttons');
+  }
+
+  // --- Committee scribe and record fixes (December 2026)
+  {
+    let q = await fresh({ width: 1366, height: 768 });
+    await q.click('#start-arrest-btn'); await q.clock.runFor(700);
+    const t0 = await S(q, () => state.startTime);
+    check(await q.isVisible('#cpr-ago'), 'first rhythm check offers "CPR started N min ago"');
+    check(await S(q, () => document.documentElement.scrollHeight <= innerHeight), '1366×768: the first rhythm check still fits with that row');
+    await q.click('[data-action="cpr-ago"][data-mins="3"]'); await q.clock.runFor(700);
+    check(await S(q, () => state.startTime) === t0 - 180000 && await S(q, () => state.recordStartedAt) === t0 && (await text(q, '#total-elapsed-time')).startsWith('03:0'), 'choosing 3 min ago moves the arrest clock back 3 minutes and keeps the time the record began');
+    await q.click('[data-action="cpr-ago"][data-mins="5"]'); await q.clock.runFor(700);
+    check(await S(q, () => state.startTime) === t0 - 300000, 'the choice can be changed (5 min ago counts from the record start, not from the last choice)');
+    await q.click('#rhythm-vf-btn'); await q.clock.runFor(700); await q.click('#deliver-shock-btn'); await q.clock.runFor(700);
+    let rec = await S(q, () => buildRecordText());
+    check(rec.includes('CPR started (time entered, not observed)') && rec.includes('Record started') && rec.includes('T+ = time since the start of the record'), 'record: entered CPR start, record start and what T+ means', rec.slice(0, 500));
+    // dialogs and the keyboard
+    await q.click('#log-tab'); await q.clock.runFor(700);
+    await q.locator('#log-list [data-earlier]').first().click(); await q.clock.runFor(700);
+    check(await S(q, () => document.getElementById('app-container').inert && document.getElementById('app-dialog').contains(document.activeElement)), 'an open dialog takes the focus and makes the page behind it inert');
+    const n0 = await S(q, () => state.log.length);
+    await q.keyboard.press('Enter'); await q.keyboard.press('Tab');
+    check(await S(q, () => state.log.length) === n0 && await S(q, () => document.getElementById('app-dialog').contains(document.activeElement)), 'Enter on a newly opened dialog does nothing, and Tab stays inside it');
+    await q.keyboard.press('Escape');
+    check(await q.isHidden('#app-dialog') && await S(q, () => !document.getElementById('app-container').inert), 'Escape cancels the dialog and frees the page');
+    await q.clock.runFor(700);
+    await q.locator('#log-list [data-earlier]').first().click(); await q.clock.runFor(700); await dialogChoose(q, '5 min'); await q.clock.runFor(700);
+    check(await S(q, () => { const e = state.log.find(x => x.type === 'shock'); return e.loggedAt - e.t; }) === 300000, 'a shock can be back-timed, by 5 minutes in one go');
+    await q.click('#view-summary-btn'); await q.keyboard.press('Tab'); await q.keyboard.press('Tab'); await q.keyboard.press('Tab');
+    check(await S(q, () => document.getElementById('summary-modal').contains(document.activeElement)), 'Tab stays inside the open record');
+    check(await S(q, () => getComputedStyle(document.querySelector('.summary-log')).maxHeight) === 'none', 'laptop: the full log in the record has no second scroll box');
+    check(await S(q, () => { const el = document.querySelector('.print-only'); return !!el && getComputedStyle(el).display === 'none' && /Scribe \/ recorded by/.test(el.textContent) && /Team leader: name and signature/.test(el.textContent); }), 'the printed record has a "to complete by hand" form (hidden on screen)');
+    await q.keyboard.press('Escape');
+    check(await q.isHidden('#summary-modal'), 'Escape closes the record');
+    // one-tap note chip does not repeat on Enter
+    await q.click('#guidance-tab'); await q.clock.runFor(700);
+    const notes0 = await S(q, () => state.log.filter(e => e.type === 'note').length);
+    await q.locator('#quick-notes [data-quick-note]').first().click(); await q.clock.runFor(2000);
+    await q.keyboard.press('Enter'); await q.keyboard.press('Space');
+    check(await S(q, () => state.log.filter(e => e.type === 'note').length) === notes0 + 1, 'a one-tap note is logged once; Enter or Space afterwards does not repeat it');
+    // a typed note survives a reload
+    await q.fill('#custom-intervention-input', 'K 6.9 on gas'); await q.clock.runFor(700);
+    const q2 = await fresh({ keepStorageFrom: q.context() });
+    check(await q2.inputValue('#custom-intervention-input') === 'K 6.9 on gas', 'a note typed but not yet added survives a reload');
+    check(q.errs.length === 0 && q2.errs.length === 0, 'no page errors (record fixes)', q.errs.concat(q2.errs).join(' | '));
+
+    // ROSC logged late can be moved back; time in arrest follows
+    q = await fresh();
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn'); await q.clock.runFor(100000);
+    await q.click('#rosc-btn'); await q.clock.runFor(40000);
+    const r0 = await S(q, () => state.roscTimes[0]);
+    await q.click('#log-tab'); await q.clock.runFor(700);
+    await q.locator('#log-list > div:has-text("ROSC achieved") [data-earlier]').click(); await q.clock.runFor(700); await dialogChoose(q, '1 min'); await q.clock.runFor(700);
+    check(await S(q, () => state.roscTimes[0]) === r0 - 60000 && (await text(q, '#total-elapsed-time')).startsWith('00:4'), 'ROSC logged late: moving it back 1 min shortens the time in arrest to match', await text(q, '#total-elapsed-time'));
+
+    // handover: CPR started N minutes ago
+    q = await fresh();
+    await q.click('#pre-arrested-btn'); await q.fill('#pre-cpr-ago', '12'); await q.click('#continue-from-pre-arrest-btn'); await q.clock.runFor(700);
+    check((await text(q, '#total-elapsed-time')).startsWith('12:0') && await S(q, () => state.startEntered), 'handover: "CPR started 12 minutes ago" sets the arrest clock');
+
+    // newborn: a wrong heart-rate choice can be undone
+    q = await fresh();
+    await q.click('button[data-mode="NEO"]'); await q.click('#start-arrest-btn'); await q.clock.runFor(700); await q.click('#neo-inflation-btn'); await q.clock.runFor(700);
+    await q.click('#neo-hr-lt60-btn'); await q.clock.runFor(700);
+    check(await q.isVisible('#undo-btn') && (await text(q, '#undo-btn')).includes('HR < 60'), 'newborn: Undo is offered after a heart-rate choice');
+    await q.click('#undo-btn'); await q.clock.runFor(700);
+    check(await S(q, () => state.currentStep) === 'ASSESS_RHYTHM' && await S(q, () => state.log.some(e => e.voided && e.rhythm === 'HR < 60')), 'newborn: Undo goes back to the heart-rate choice and marks the line as an error');
+    check(q.errs.length === 0, 'no page errors (newborn undo)', q.errs.join(' | '));
+
+    // an earlier rhythm line can be marked as an error in the record once Undo has gone
+    q = await fresh();
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn'); await q.clock.runFor(121000); await q.click('#rhythm-vf-btn'); await q.clock.runFor(700);
+    await q.click('#log-tab'); await q.clock.runFor(700);
+    check(await q.locator('#log-list > div:has-text("Rhythm: PEA") [data-void-entry]').count() === 1 && await q.locator('#log-list > div:has-text("Rhythm: VF") [data-void-entry]').count() === 0, 'log: an earlier rhythm line has "error"; the current one is corrected with Undo');
+    await q.locator('#log-list > div:has-text("Rhythm: PEA") [data-void-entry]').click();
+    check(await S(q, () => rhythmChecks().join(' ')).then(s => !s.includes('PEA') && s.includes('VF')), 'the voided rhythm leaves the record\'s rhythm list');
+
+    // touch tablet in the three-column layout: finger-sized targets
+    const tctx = await browser.newContext({ viewport: { width: 1024, height: 768 }, hasTouch: true });
+    const tp = await tctx.newPage(); tp.setDefaultTimeout(5000); await tp.clock.install(); await tp.goto(url);
+    await tp.click('#start-arrest-btn'); await tp.clock.runFor(700); await tp.click('#rhythm-pea-btn'); await tp.clock.runFor(700);
+    const small = await tp.evaluate(() => [...document.querySelectorAll('#app-container button')].filter(el => el.offsetWidth && el.getBoundingClientRect().height < 40).map(el => (el.id || el.textContent.trim().slice(0, 20)) + ':' + Math.round(el.getBoundingClientRect().height)));
+    check(small.length === 0, 'touch tablet (1024 px): no button under 40 px high during CPR', small.join(', '));
+    await tctx.close();
+  }
+
+  // --- Committee visibility and accessibility fixes (December 2026)
+  {
+    const lum = c => { const v = c.match(/\d+/g).slice(0, 3).map(Number).map(x => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+    const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+    const WHITE = 'rgb(255, 255, 255)';
+    let q = await fresh({ width: 1366, height: 768 });
+    check(await S(q, () => [...document.querySelectorAll('.mode-btn')].every(b => getComputedStyle(b).opacity === '1') && document.querySelectorAll('.mode-btn[aria-pressed="true"]').length === 1), 'start screen: the three mode buttons are all full strength, and one is marked as chosen');
+    const modeC = await S(q, () => [...document.querySelectorAll('.mode-btn')].map(b => getComputedStyle(b).backgroundColor));
+    check(modeC.every(c => ratio(c, WHITE) >= 4.5), 'mode buttons: white text at 4.5:1 or better on all three', modeC.map(c => ratio(c, WHITE).toFixed(2)).join(', '));
+    await q.click('#start-arrest-btn'); await q.clock.runFor(700);
+    const hC = await S(q, () => getComputedStyle(document.querySelector('#guidance-content h2')).color);
+    check(ratio(hC, WHITE) >= 7, '"Assess Rhythm" heading is dark text (was yellow on white)', ratio(hC, WHITE).toFixed(2));
+    check(await S(q, () => document.getElementById('guidance-tab').getAttribute('aria-selected') === 'true' && document.getElementById('log-tab').getAttribute('role') === 'tab' && document.getElementById('main-tabs').getAttribute('role') === 'tablist'), 'tabs are announced as tabs, with the selected one marked');
+    await q.evaluate(() => { window.__beeps = []; const o = audio.beep.bind(audio); audio.beep = (f, ...r) => { if (f !== 1000) window.__beeps.push(f); return o(f, ...r); }; });
+    await q.click('#rhythm-pea-btn'); await q.clock.runFor(700);
+    await q.waitForTimeout(400); // the button's colour change is animated
+    check(await S(q, () => { const c = document.getElementById('end-arrest-btn').classList; return c.contains('bg-white') && c.contains('border-red-600') && !c.contains('bg-red-600'); }), 'End Arrest is a white button with a red border, unlike the green ROSC button');
+    const tC = await S(q, () => getComputedStyle(document.getElementById('cpr-cycle-timer-large')).color);
+    check(ratio(tC, WHITE) >= 4.5, 'laptop: the big countdown is 4.5:1 or better on white (was 2.28:1)', ratio(tC, WHITE).toFixed(2));
+    const pS = await S(q, () => { const el = [...document.querySelectorAll('#guidance-content li')].find(l => /Give adrenaline/.test(l.textContent)); return el ? parseFloat(getComputedStyle(el).fontSize) : 0; });
+    check(pS >= 28, 'laptop: "Give adrenaline" is at least 28 px', String(pS));
+    check(await S(q, () => document.documentElement.scrollHeight <= innerHeight), '1366×768: CPR screen still fits with the larger prompt');
+    await q.clock.runFor(110000);
+    check(await S(q, () => document.getElementById('check-banner').getAttribute('aria-hidden') === 'true' && /soon/.test(document.getElementById('sr-announce').textContent)), 'screen reader: the countdown is announced once ("soon"), not every second');
+    await q.clock.runFor(9500);
+    const beeps = (await S(q, () => window.__beeps)).filter(f => f === 1480 || f === 1760 || f === 990 || f === 1320);
+    check(await S(q, () => voice.ok) ? beeps.length === 4 && beeps.every(f => f === 1480) : beeps.length >= 9 && beeps.every(f => f >= 1400), 'countdown: no beep on top of a spoken second, and beeps are pitched clear of the metronome', JSON.stringify(beeps));
+    await q.clock.runFor(1500);
+    check(await S(q, () => document.getElementById('sr-announce').textContent) === 'Check rhythm now', 'screen reader: "Check rhythm now" is announced');
+    check(q.errs.length === 0, 'no page errors (visibility)', q.errs.join(' | '));
+
+    // pathway open on a laptop: the countdown in the timer card grows to 64 px
+    q = await fresh({ width: 1366, height: 768 });
+    await q.click('#start-arrest-btn'); await q.clock.runFor(700);
+    await q.evaluate(() => { state.specialCircs.anaphylaxis = true; });
+    await q.click('#rhythm-pea-btn'); await q.clock.runFor(700);
+    const ts = await S(q, () => ({ open: activeCircs().length, size: parseFloat(getComputedStyle(document.getElementById('cpr-cycle-timer-small')).fontSize), fit: document.documentElement.scrollHeight <= innerHeight, r: document.getElementById('cpr-cycle-timer-small').getBoundingClientRect().right, c: document.getElementById('timer-container').getBoundingClientRect().right }));
+    check(ts.open === 1 && ts.size >= 64 && ts.fit && ts.r <= ts.c, 'laptop with a pathway open: the timer card countdown is 64 px, inside its card, and the page still fits', JSON.stringify(ts));
+
+    // big screen: everything scales up
+    q = await fresh({ width: 1920, height: 1080 });
+    await q.click('#start-arrest-btn'); await q.clock.runFor(700); await q.click('#rhythm-pea-btn'); await q.clock.runFor(700);
+    const big = await S(q, () => ({ root: parseFloat(getComputedStyle(document.documentElement).fontSize), fit: document.documentElement.scrollHeight <= innerHeight, prompt: parseFloat(getComputedStyle([...document.querySelectorAll('#guidance-content li')].find(l => /Give adrenaline/.test(l.textContent))).fontSize) }));
+    check(big.root === 20 && big.fit && big.prompt >= 35, '1920×1080: text scales up (adrenaline prompt 35 px) and the page still fits', JSON.stringify(big));
+
+    // reduce motion: steady frame
+    const rctx = await browser.newContext({ viewport: { width: 412, height: 915 }, reducedMotion: 'reduce' });
+    const rp = await rctx.newPage(); rp.setDefaultTimeout(5000); await rp.clock.install(); await rp.goto(url);
+    await rp.click('#start-arrest-btn'); await rp.clock.runFor(700); await rp.click('#rhythm-pea-btn'); await rp.clock.runFor(115000);
+    check(await rp.evaluate(() => { const f = document.getElementById('check-flash'); return f.className.includes('count') && getComputedStyle(f).animationName === 'none'; }), '"reduce motion": the countdown frame is steady, not flashing');
+    await rctx.close();
+
+    // keyboard focus ring
+    q = await fresh();
+    await q.keyboard.press('Tab');
+    check(await S(q, () => parseFloat(getComputedStyle(document.activeElement).outlineWidth)) >= 3, 'keyboard focus shows a 3 px ring');
+  }
+
+  // --- Committee first-use, child and newborn fixes (December 2026)
+  {
+    // practice mode: nothing is stored, the record says so, and a real record stored earlier is untouched
+    let q = await fresh();
+    await q.click('#start-arrest-btn'); await q.clock.runFor(700); await q.click('#rhythm-pea-btn'); await q.clock.runFor(700);
+    const realStart = await S(q, () => state.startTime);
+    await q.click('#reset-app-btn'); await q.clock.runFor(700); await dialogChoose(q, 'Close record'); await q.clock.runFor(700);
+    const stored0 = await S(q, () => localStorage.getItem('resus-assist-session-v2'));
+    await q.click('#practice-btn'); await q.clock.runFor(700);
+    check(await S(q, () => practice) && await q.isVisible('#practice-line'), 'Practice turns on from the start screen and shows a line that cannot be missed');
+    await q.click('#start-arrest-btn'); await q.clock.runFor(700); await q.click('#rhythm-vf-btn'); await q.clock.runFor(700); await q.click('#deliver-shock-btn'); await q.clock.runFor(3000);
+    check(await S(q, () => localStorage.getItem('resus-assist-session-v2')) === stored0 && await S(q, () => loadArchive().length) === 1, 'practice: nothing is written to the device');
+    check((await S(q, () => buildRecordText())).startsWith('*** PRACTICE – NOT A PATIENT RECORD ***'), 'practice: the record is marked as practice');
+    await q.click('#practice-btn'); await q.clock.runFor(700);
+    check(await S(q, () => !practice && !state.startTime && loadArchive().length === 1 && loadArchive()[0].startTime) === realStart, 'ending practice saves nothing and leaves the earlier real record in place');
+    check(q.errs.length === 0, 'no page errors (practice)', q.errs.join(' | '));
+
+    // child: rescue breaths line on the first check only; one-line reference on a phone; age can be added during the arrest
+    q = await fresh({ width: 412, height: 915 });
+    await q.click('button[data-mode="PAEDS"]'); await q.clock.runFor(700);
+    await q.fill('#input-age', '30'); await q.click('[data-action="calc-age"]'); await q.clock.runFor(700);
+    check((await q.locator('.field-error').allInnerTexts()).join('').includes('between 0 and 18'), 'a value that cannot be used is written under the box, not only in a passing message');
+    await q.fill('#input-age', ''); await q.fill('#input-weight', '18'); await q.click('#start-arrest-btn'); await q.clock.runFor(700);
+    check((await text(q, '#rescue-breaths')).includes('5 initial rescue breaths'), 'child: the first rhythm check reminds about 5 initial rescue breaths');
+    await q.click('#rhythm-pea-btn'); await q.clock.runFor(700);
+    check((await text(q, '#wetflag-strip')).includes('18 kg') && (await text(q, '#wetflag-strip')).includes('72 J'), 'child on a phone: weight and shock energy on one line under the clocks', await text(q, '#wetflag-strip'));
+    await q.click('#wetflag-strip'); await q.clock.runFor(700);
+    check((await text(q, '#app-dialog-body')).includes('Adrenaline: 180 mcg'), 'tapping the line opens the full list of doses');
+    await dialogChoose(q, 'Close'); await q.clock.runFor(121000);
+    check(await q.locator('#rescue-breaths').count() === 0, 'the rescue breaths line is not repeated at later checks');
+    await q.click('#rhythm-pea-btn'); await q.clock.runFor(700);
+    await q.click('#weight-change-open'); await q.clock.runFor(700);
+    await q.fill('#weight-change-age', '5'); await q.locator('#weight-change-set').click(); await q.clock.runFor(700);
+    check(await S(q, () => state.patientAge === 5 && state.patientWeight === 18 && !!state.wetflag.tube), 'child: age can be added during the arrest (tube size appears; the entered weight stays)', JSON.stringify(await S(q, () => [state.patientAge, state.patientWeight, state.wetflag.tube])));
+    check(q.errs.length === 0, 'no page errors (child fixes)', q.errs.join(' | '));
+
+    // newborn wording, fourth choice on a phone, dose on the bar button
+    q = await fresh({ width: 412, height: 915 });
+    await q.click('button[data-mode="NEO"]'); await q.clock.runFor(700); await q.click('#start-arrest-btn'); await q.clock.runFor(700); await q.click('#neo-inflation-btn'); await q.clock.runFor(700);
+    check((await text(q, '#total-label')).toLowerCase() === 'time since start' && (await text(q, '#end-arrest-label')) === 'End resuscitation', 'newborn: "Time since start" and "End resuscitation", not arrest wording');
+    check(await q.isHidden('#special-circs-tab'), 'newborn: no Special circumstances tab');
+    check(await q.isVisible('#assess-rosc-btn'), 'newborn on a phone: the fourth choice (stable) is on the reassess screen too');
+    await q.click('#neo-hr-lt60-btn'); await q.clock.runFor(700);
+    check(/70\s?mcg/.test(await text(q, '#bar-adrenaline')) && (await text(q, '#bar-adrenaline')).includes('0.70 ml'), 'newborn bar: adrenaline shows the dose and the volume', await text(q, '#bar-adrenaline'));
+    check((await S(q, () => buildRecordText())).includes('Duration of resuscitation'), 'newborn record: "Duration of resuscitation"');
+    check(q.errs.length === 0, 'no page errors (newborn fixes)', q.errs.join(' | '));
+
+    q = await fresh();
+    check((await text(q, '#metronome-btn')).includes('Metronome: Off'), 'metronome button says whether it is on or off');
   }
 
   // --- Mobile: rhythm buttons visible without scrolling
