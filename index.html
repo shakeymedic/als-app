@@ -154,6 +154,14 @@
             #undo-btn.in-timer-row { max-width: 100%; }
         }
         @media (min-width: 1024px) { #phone-bar { display: none !important; } #sheet-backdrop { display: none !important; } }
+        /* A touch tablet wide enough for the three columns still needs finger-sized targets: the compact sizes are for a mouse */
+        @media (min-width: 1024px) and (pointer: coarse) {
+            #app-container button, #app-container select, #summary-modal button { min-height: 42px; }
+            #causes-checklist label { min-height: 40px; }
+            #causes-checklist input[type="checkbox"] { width: 1.75rem; height: 1.75rem; }
+            #left-column, #right-column, #main-panel { overflow-y: auto; }
+        }
+        .print-only { display: none; }
         /* Phone start screen: fits on one screen with no scrolling. End Arrest can't be used before the
            arrest starts, so the Controls card (and the footer) wait until it does. */
         @media (max-width: 1023px) {
@@ -222,6 +230,10 @@
             .no-print { display: none !important; }
             .summary-log { max-height: none !important; overflow: visible !important; }
             details.record-details:not([open]) { display: none !important; }
+            .print-only { display: block !important; }
+            .print-only .fill { display: flex; align-items: flex-end; gap: 8px; margin-top: 14px; font-size: 12px; }
+            .print-only .fill > span:last-child { flex: 1; border-bottom: 1px solid #334155; min-height: 14px; }
+            .print-only, #summary-content table tr { break-inside: avoid; }
             input, select { border: none !important; background: transparent !important; padding: 0 !important; }
         }
     </style>
@@ -521,6 +533,9 @@
             cycleEndsAt: null,
             checkDueAt: null,           // when a timed rhythm / heart-rate check fell due and has not been answered yet
             exported: false,            // the record has been copied, printed or shared at least once
+            recordStartedAt: null,      // set when the CPR start time was entered as earlier than the first tap (startTime then holds the entered time)
+            startEntered: false,
+            noteDraft: '',              // a note typed but not yet added, kept over a reload
             shockEnergy: null,          // adult: optional energy recorded with each shock
             airwayCycle: null,
             reversiblesTreated: {},
@@ -1206,6 +1221,30 @@
         // ---------------------------------------------------------------------------
         // Dialog, toast, clipboard
         // ---------------------------------------------------------------------------
+        // While a dialog or the record is open, everything behind it is inert: Tab stays inside it and nothing behind
+        // can be clicked or activated from the keyboard. Focus goes to the window itself, not to a button, so a stray
+        // Enter does nothing. Escape cancels a dialog (where it has a Cancel) and closes the record.
+        let modalReturn = null;
+        const syncInert = () => {
+            const dlgOpen = !$('app-dialog').classList.contains('hidden'), sumOpen = !$('summary-modal').classList.contains('hidden');
+            [document.querySelector('body > header'), $('app-container'), $('phone-bar')].forEach(el => { if (el) el.inert = dlgOpen || sumOpen; });
+            $('summary-modal').inert = dlgOpen;
+            if (!dlgOpen && !sumOpen && modalReturn) { const el = modalReturn; modalReturn = null; if (el.isConnected && el.focus) { try { el.focus({ preventScroll: true }); } catch (e) { /* ignore */ } } }
+        };
+        const modalFocus = (el) => {
+            if (!modalReturn && document.activeElement && document.activeElement !== document.body) modalReturn = document.activeElement;
+            const box = el.firstElementChild;
+            box.tabIndex = -1;
+            syncInert();
+            try { box.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
+        };
+        document.addEventListener('keydown', (e) => {
+            if (e.key !== 'Escape') return;
+            if (!$('app-dialog').classList.contains('hidden')) {
+                const cancel = [...$('app-dialog-buttons').querySelectorAll('button')].filter(b => ['', 'false', '0', 'null'].includes(b.dataset.value)).pop();
+                if (cancel) { e.preventDefault(); cancel.click(); }
+            } else if (!$('summary-modal').classList.contains('hidden')) { e.preventDefault(); window.closeSummary(); }
+        });
         const showDialog = ({ title, message = '', html = null, buttons }) => new Promise(resolve => {
             const dlg = $('app-dialog');
             $('app-dialog-title').textContent = title;
@@ -1218,10 +1257,11 @@
                 el.className = `w-full font-bold py-3 px-4 rounded-lg ${b.cls || 'bg-slate-200 hover:bg-slate-300 text-slate-700'}`;
                 el.textContent = b.label;
                 el.dataset.value = b.value ?? '';
-                el.addEventListener('click', () => { dlg.classList.add('hidden'); resolve(b.value); });
+                el.addEventListener('click', () => { dlg.classList.add('hidden'); syncInert(); resolve(b.value); });
                 wrap.appendChild(el);
             });
             dlg.classList.remove('hidden');
+            modalFocus(dlg);
         });
 
         // A short message at the foot of the screen. It can carry one button (action: { label, fn }), used for "Undo".
@@ -1326,13 +1366,16 @@
         // A dose or access entry marked as entered in error: struck through, never deleted. A warning that was
         // logged because of it (for example "given 00:10 after previous dose") is struck through with it.
         const COUNT_KEYS = ['adrenaline', 'amiodarone', 'lidocaine', 'fluids', 'glucose', 'access'];
-        const canVoidEntry = e => !!e && !e.voided && COUNT_KEYS.includes(e.key) && (e.type === 'drug' || e.type === 'intervention') && state.isArrestActive;
+        // A rhythm (or newborn heart rate) line from an earlier check can also be marked as an error once Undo has gone:
+        // that corrects the record only. The line for the check in hand is corrected with Undo, which also puts the steps right.
+        const isPastRhythm = e => e.type === 'rhythm' && state.log.some(x => x.type === 'rhythm' && !x.voided && x.seq > e.seq);
+        const canVoidEntry = e => !!e && !e.voided && state.isArrestActive && ((COUNT_KEYS.includes(e.key) && (e.type === 'drug' || e.type === 'intervention')) || isPastRhythm(e));
         const voidEntry = (seq) => {
             const e = state.log.find(x => String(x.seq) === String(seq));
             if (!canVoidEntry(e)) return false;
             e.voided = true;
             state.log.forEach(x => { if (x.warnFor === e.seq) x.voided = true; });
-            state.counts[e.key] = Math.max(0, (state.counts[e.key] || 0) - 1);
+            if (e.type !== 'rhythm') state.counts[e.key] = Math.max(0, (state.counts[e.key] || 0) - 1);
             addLog(`Correction: ${e.message} – entered in error`, { type: 'correction' });
             renderInterventionButtons();
             if (state.currentStep === 'PERFORMING_CPR') renderGuidance();
@@ -1912,10 +1955,10 @@
                             <h2 class="text-2xl font-bold text-slate-700 mb-1 text-center">Pre-Arrival Information</h2>
                             <p class="text-sm text-slate-500 text-center mb-4">Optional – leave at 0 if unknown.</p>
                             <div class="space-y-4 text-slate-800 bg-slate-100 p-4 rounded-lg">
-                                ${[['pre-cycles', 'Cycles Completed'], ['pre-shocks', 'Shocks Delivered'], ['pre-adrenaline', 'Adrenaline Doses'], ['pre-amiodarone', 'Amiodarone Doses']].map(([id, label]) => `
+                                ${[['pre-cpr-ago', 'CPR started (minutes ago)'], ['pre-cycles', 'Cycles Completed'], ['pre-shocks', 'Shocks Delivered'], ['pre-adrenaline', 'Adrenaline Doses'], ['pre-amiodarone', 'Amiodarone Doses']].map(([id, label]) => `
                                 <div class="flex items-center justify-between">
                                     <label for="${id}" class="font-medium">${label}:</label>
-                                    <input type="number" id="${id}" min="0" max="50" value="0" class="w-24 p-2 text-center border rounded-md shadow-sm">
+                                    <input type="number" inputmode="numeric" id="${id}" min="0" max="${id === 'pre-cpr-ago' ? 120 : 50}" value="0" class="w-24 p-2 min-h-[44px] text-center border rounded-md shadow-sm">
                                 </div>`).join('')}
                             </div>
                             <div class="mt-8 space-y-3">
@@ -2009,6 +2052,7 @@
                                 <button id="assess-rosc-btn" data-action="rosc" class="mt-4 w-full bg-green-700 hover:bg-green-800 text-white font-bold py-3 px-4 rounded-lg shadow-md">
                                     Pulse / signs of life – ROSC
                                 </button>
+                                ${cprAgoHtml()}
                             </div>`;
                     }
                     break;
@@ -2198,17 +2242,41 @@
 
         // Logged late: a drug, airway, access or note entry can have its time moved back a minute at a time. The
         // original time is kept in a correction line, and the adrenaline interval then counts from the corrected time.
-        const BACK_TIME_TYPES = ['drug', 'airway', 'note'];
+        const BACK_TIME_TYPES = ['drug', 'airway', 'note', 'shock', 'rosc'];
+        const byTime = list => [...list].sort((a, b) => (a.t - b.t) || ((a.seq || 0) - (b.seq || 0)));
         const canBackTime = e => !e.voided && !!state.startTime && !state.endTime && e.t - 60000 >= state.startTime
             && (BACK_TIME_TYPES.includes(e.type) || (e.type === 'intervention' && e.key === 'access'));
-        const backTime = (seq) => {
+        // The earliest time an entry may be moved to: never before the start, and a ROSC never before the re-arrest it ended
+        const backTimeFloor = e => e.type === 'rosc' ? Math.max(state.startTime, ...state.rearrestTimes.filter(t => t < e.t)) : state.startTime;
+        const backTime = (seq, mins = 1) => {
+            const e = state.log.find(x => String(x.seq) === String(seq));
+            mins = Math.round(Number(mins));
+            if (!e || !canBackTime(e) || !(mins >= 1 && mins <= 60)) return false;
+            const from = e.t, to = from - mins * 60000;
+            if (to < backTimeFloor(e)) { showToast('That would be before the start of the record'); return false; }
+            if (e.loggedAt == null) e.loggedAt = from;
+            e.t = to;
+            if (e.type === 'rosc') { const i = state.roscTimes.indexOf(from); if (i >= 0) state.roscTimes[i] = to; }
+            // One correction line per entry, however many times its time is moved
+            const msg = `Time corrected: "${e.message}" moved from ${formatClock(e.loggedAt)} to ${formatClock(e.t)} (logged late)`;
+            const prev = e.corrSeq != null ? state.log.find(x => x.seq === e.corrSeq) : null;
+            if (prev) { prev.message = msg; renderLog(); save(); }
+            else { addLog(msg, { type: 'correction' }); e.corrSeq = state.seq; save(); }
+            tick();
+            return true;
+        };
+        const askBackTime = async (seq) => {
             const e = state.log.find(x => String(x.seq) === String(seq));
             if (!e || !canBackTime(e)) return;
-            const from = e.t;
-            if (e.loggedAt == null) e.loggedAt = from;
-            e.t = from - 60000;
-            addLog(`Time corrected: "${e.message}" moved from ${formatClock(from)} to ${formatClock(e.t)} (logged late)`, { type: 'correction' });
-            tick();
+            const room = Math.floor((e.t - backTimeFloor(e)) / 60000);
+            const opts = [1, 2, 5, 10].filter(m => m <= room);
+            if (!opts.length) return;
+            const mins = await showDialog({
+                title: 'Logged late?',
+                message: `"${e.message}" is timed at ${formatClock(e.t)}. Move it earlier by:`,
+                buttons: [...opts.map(m => ({ label: `${m} min`, value: m, cls: 'bg-slate-700 hover:bg-slate-800 text-white' })), { label: 'Cancel', value: 0 }]
+            });
+            if (mins) backTime(seq, mins);
         };
 
         // Laptops: time order, scrolled to the newest line. Phones: the page itself scrolls, so the newest line is first.
@@ -2220,11 +2288,11 @@
                 list.innerHTML = '<p class="text-slate-400 italic p-2">No events yet.</p>';
                 return;
             }
-            const entries = logNewestFirst() ? [...state.log].reverse() : state.log;
+            const entries = logNewestFirst() ? byTime(state.log).reverse() : byTime(state.log);
             list.innerHTML = entries.map(e => `
                 <div class="py-2 px-1 border-b border-slate-100 flex justify-between items-start gap-3 text-sm">
                     <span class="font-semibold min-w-0 break-words ${e.voided ? 'line-through text-slate-400' : 'text-slate-700'}">${esc(e.message)}${e.voided ? ' <span class="no-underline text-xs text-red-600">(entered in error)</span>' : ''}</span>
-                    <span class="flex items-center gap-2 shrink-0">${canBackTime(e) ? `<button type="button" data-earlier="${e.seq}" class="text-xs text-slate-500 underline px-2 min-h-[44px] lg:min-h-0 whitespace-nowrap" title="Logged late? Moves this entry's time back by one minute">1 min earlier</button>` : ''}${e.type === 'note' && !e.voided ? `<button type="button" data-void-note="${e.seq}" class="text-xs text-slate-500 underline px-2 min-h-[44px] lg:min-h-0" title="Marks this note as entered in error">error</button>` : ''}${canVoidEntry(e) ? `<button type="button" data-void-entry="${e.seq}" class="text-xs text-slate-500 underline px-2 min-h-[44px] lg:min-h-0" title="Marks this entry as entered in error and takes it off the count">error</button>` : ''}<span class="text-slate-500 text-xs whitespace-nowrap font-mono">${tPlus(e.t)} · ${formatClock(e.t)}${e.loggedAt != null ? '*' : ''}</span></span>
+                    <span class="flex items-center gap-2 shrink-0">${canBackTime(e) ? `<button type="button" data-earlier="${e.seq}" class="text-xs text-slate-500 underline px-2 min-h-[44px] lg:min-h-0 whitespace-nowrap" title="Logged late? Moves this entry's time back">earlier…</button>` : ''}${e.type === 'note' && !e.voided ? `<button type="button" data-void-note="${e.seq}" class="text-xs text-slate-500 underline px-2 min-h-[44px] lg:min-h-0" title="Marks this note as entered in error">error</button>` : ''}${canVoidEntry(e) ? `<button type="button" data-void-entry="${e.seq}" class="text-xs text-slate-500 underline px-2 min-h-[44px] lg:min-h-0" title="Marks this entry as entered in error and takes it off the count">error</button>` : ''}<span class="text-slate-500 text-xs whitespace-nowrap font-mono">${tPlus(e.t)} · ${formatClock(e.t)}${e.loggedAt != null ? '*' : ''}</span></span>
                 </div>`).join('');
             if (!logContent.classList.contains('hidden') && !logNewestFirst()) contentArea.scrollTop = contentArea.scrollHeight;
         };
@@ -2570,11 +2638,44 @@
             updateUI();
         };
 
+        // CPR was already under way when the record was started: the arrest clock is moved back to the time the team
+        // gives. The record keeps both times and says the CPR start was entered, not observed.
+        const CPR_AGO = [1, 2, 3, 5, 10];
+        const setCprStartedAgo = (mins) => {
+            mins = Math.round(Number(mins));
+            if (!state.startTime || state.endTime || !(mins >= 0 && mins <= 120)) return;
+            const base = state.recordStartedAt ?? state.startTime;
+            if (!mins && !state.startEntered) return;
+            state.startTime = base - mins * 60000;
+            state.recordStartedAt = mins ? base : null;
+            state.startEntered = mins > 0;
+            addLog(mins
+                ? `CPR start time entered: ${formatClock(state.startTime)} (${mins} min before this record was started; entered, not observed)`
+                : 'CPR start time put back to the start of this record', { type: 'correction' });
+            updateUI();
+        };
+        const cprAgoHtml = () => {
+            if (state.mode === 'NEO' || !state.startTime || state.log.some(e => e.type === 'rhythm' && !e.voided) && !state.startEntered) return '';
+            if (state.log.filter(e => e.type === 'rhythm' && !e.voided).length > 1) return '';
+            const set = state.startEntered ? Math.round((state.recordStartedAt - state.startTime) / 60000) : 0;
+            return `<div id="cpr-ago" class="mt-3 text-sm text-slate-600 text-center">
+                <p class="font-semibold mb-1">${set ? `CPR start entered as ${formatClock(state.startTime)} (${set} min before this record)` : 'CPR already under way before this record? Started:'}</p>
+                <div class="flex flex-wrap justify-center gap-1.5">${CPR_AGO.map(m => `<button type="button" data-action="cpr-ago" data-mins="${m}" class="px-3 min-h-[44px] lg:min-h-0 lg:py-1 rounded-full border font-semibold ${set === m ? 'bg-slate-700 text-white border-slate-700' : 'bg-white text-slate-700 border-slate-300'}">${m} min ago</button>`).join('')}${set ? '<button type="button" data-action="cpr-ago" data-mins="0" class="px-3 min-h-[44px] lg:min-h-0 lg:py-1 rounded-full border bg-white text-slate-700 border-slate-300 font-semibold">Clear</button>' : ''}</div>
+            </div>`;
+        };
+
         const handleContinueFromPreArrest = () => {
             const num = id => Math.max(0, Math.min(50, parseInt($(id).value, 10) || 0));
             const cycles = num('pre-cycles'), shocks = num('pre-shocks'), adrenaline = num('pre-adrenaline'), amiodarone = num('pre-amiodarone');
+            const ago = Math.max(0, Math.min(120, parseInt(($('pre-cpr-ago') || {}).value, 10) || 0));
             beginEpisode();
             addLog(`${MODE_LABEL[state.mode]}: patient arrived in arrest`);
+            if (ago) {
+                state.recordStartedAt = state.startTime;
+                state.startTime -= ago * 60000;
+                state.startEntered = true;
+                addLog(`CPR start time entered: ${formatClock(state.startTime)} (${ago} min before this record was started; entered, not observed)`, { type: 'correction' });
+            }
             weightLog();
             if (cycles) addLog(`[PRE-ARRIVAL] ${cycles} cycles completed`);
             if (shocks) addLog(`[PRE-ARRIVAL] ${shocks} shocks delivered`);
@@ -2616,7 +2717,7 @@
         };
         const beginUndo = (label) => ({ label, logLen: state.log.length, shocks: state.counts.shocks, fields: JSON.stringify(UNDO_FIELDS.map(k => state[k] ?? null)) });
         const endUndo = (u) => { undoPoint = { ...u, endLen: state.log.length, cycleAfter: state.cycleCount, shocksAfter: state.counts.shocks }; updateUndoBtn(); };
-        const canUndo = () => !!undoPoint && state.isArrestActive && state.outcome === 'ONGOING' && state.mode !== 'NEO'
+        const canUndo = () => !!undoPoint && state.isArrestActive && state.outcome === 'ONGOING'
             && ['PERFORMING_CPR', 'SHOCKABLE', 'STACKED'].includes(state.currentStep)
             && state.cycleCount === undoPoint.cycleAfter && state.counts.shocks === undoPoint.shocksAfter;
         const updateUndoBtn = () => {
@@ -2934,9 +3035,9 @@
         ];
         const WITNESSED_OPTIONS = ['', 'Witnessed', 'Unwitnessed', 'Not known'];
         const detailsFilled = () => Object.values(state.details || {}).some(v => v && String(v).trim());
-        const recordEntries = () => state.log.filter(e => ['drug', 'shock', 'airway', 'intervention'].includes(e.type));
+        const recordEntries = () => byTime(state.log.filter(e => ['drug', 'shock', 'airway', 'intervention'].includes(e.type)));
         const rhythmChecks = () => state.log.filter(e => e.type === 'rhythm' && !e.voided).map(e => `${e.rhythm} (${tPlus(e.t)})`);
-        const noteEntries = () => state.log.filter(e => e.type === 'note');
+        const noteEntries = () => byTime(state.log.filter(e => e.type === 'note'));
         const initialRhythm = () => (state.log.find(e => e.type === 'rhythm' && !e.voided) || {}).rhythm || '';
 
         // Active pathways for the record: each action with its time, and the actions not ticked
@@ -2951,7 +3052,9 @@
         });
 
         const timeline = () => {
-            const items = [{ label: 'Started', t: state.startTime }];
+            const items = state.startEntered && state.recordStartedAt
+                ? [{ label: 'CPR started (time entered, not observed)', t: state.startTime }, { label: 'Record started', t: state.recordStartedAt }]
+                : [{ label: 'Started', t: state.startTime }];
             state.roscTimes.forEach((t, i) => items.push({ label: state.mode === 'NEO' ? `Stable${i ? ` (${i + 1})` : ''}` : `ROSC${i ? ` (${i + 1})` : ''}`, t }));
             state.rearrestTimes.forEach((t, i) => items.push({ label: `Re-arrest${state.rearrestTimes.length > 1 ? ` (${i + 1})` : ''}`, t }));
             // First shock and first adrenaline given in this record (doses before arrival have no time and are not shown)
@@ -2995,6 +3098,7 @@
                     <div class="bg-slate-50 p-3 rounded border border-slate-200">
                         <p class="text-xs text-slate-500 uppercase font-bold">Time in Arrest</p>
                         <p class="text-lg font-mono font-bold text-slate-800">${formatTime(arrestSeconds(now))}</p>
+                        <p class="text-[11px] text-slate-500 leading-tight">${state.roscTimes.length ? 'Time in ROSC not counted. ' : ''}T+ in the tables = time since the start${state.roscTimes.length ? ' (includes time in ROSC)' : ''}.</p>
                     </div>
                 </div>
                 <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-sm">
@@ -3015,7 +3119,18 @@
                 ${circs.length ? section('Special Circumstances', `<div id="summary-circs" class="text-sm text-slate-600 space-y-2">${circs.map(c => `<div><p class="font-bold text-slate-700">${esc(c.name)}</p>${c.done.length ? `<p><strong>Done:</strong> ${esc(c.done.join('; '))}</p>` : ''}${c.notDone.length ? `<p><strong>Not ticked:</strong> ${esc(c.notDone.join('; '))}</p>` : ''}</div>`).join('')}</div>`) : ''}
                 ${notes.length ? section('Notes logged during the event', `<table id="summary-notes" class="w-full text-sm">${notes.map(row).join('')}</table>`) : ''}
                 ${state.notes.trim() ? section('Handover / Notes', `<div class="text-sm text-slate-600 whitespace-pre-wrap">${esc(state.notes.trim())}</div>`) : ''}
-                ${section('Full Event Log', `<div class="summary-log bg-slate-50 p-2 rounded border border-slate-200 max-h-64 overflow-y-auto"><table class="w-full text-xs">${state.log.map(row).join('')}</table></div>`)}
+                <div class="print-only border-t border-slate-200 pt-3">
+                    <h3 class="font-bold text-slate-700">To complete by hand</h3>
+                    ${[...DETAIL_FIELDS.filter(([k]) => !(state.details[k] || '').trim()).map(([, label]) => label),
+                        ...(state.startEntered || state.mode === 'NEO' ? [] : ['CPR started (if before this record)']),
+                        'Resuscitation team arrived', 'Team members', 'Scribe / recorded by',
+                        ...(state.mode === 'NEO' ? [] : ['Shock energies (if not recorded above)']),
+                        'Tube position confirmed with waveform capnography (yes / no / no tube)',
+                        'Reason for stopping (if stopped)', state.mode === 'NEO' ? 'Destination' : 'Destination after ROSC',
+                        'Team leader: name and signature', 'Date and time signed'
+                    ].map(l => `<div class="fill"><span>${esc(l)}:</span><span></span></div>`).join('')}
+                </div>
+                ${section('Full Event Log', `<div class="summary-log bg-slate-50 p-2 rounded border border-slate-200 max-h-64 lg:max-h-none overflow-y-auto"><table class="w-full text-xs">${byTime(state.log).map(row).join('')}</table></div>`)}
             `;
         };
 
@@ -3024,8 +3139,9 @@
             $('share-record-btn').classList.toggle('hidden', !canShare());
             summaryModal.classList.remove('hidden');
             refreshIcons();
+            modalFocus(summaryModal);
         };
-        window.closeSummary = () => summaryModal.classList.add('hidden');
+        window.closeSummary = () => { summaryModal.classList.add('hidden'); syncInert(); };
 
         const buildRecordText = () => {
             const L = [];
@@ -3034,7 +3150,8 @@
             L.push(`Date: ${formatDate(state.startTime)}`);
             L.push(`Protocol: ${MODE_LABEL[state.mode]}`);
             L.push(`Outcome: ${outcomeLabel()}`);
-            L.push(`Time in arrest: ${formatTime(arrestSeconds())}`);
+            L.push(`Time in arrest: ${formatTime(arrestSeconds())}${state.roscTimes.length ? ' (time in ROSC not counted)' : ''}`);
+            L.push('T+ = time since the start of the record' + (state.roscTimes.length ? ' (includes time in ROSC)' : ''));
             L.push(`${state.mode === 'NEO' ? 'First HR assessment' : 'Initial rhythm'}: ${initialRhythm() || 'not recorded'}`);
             L.push(`Cycles: ${state.cycleCount} | Shocks: ${state.counts.shocks}`);
             L.push('', 'TIMELINE');
@@ -3070,8 +3187,8 @@
             const notes = noteEntries();
             if (notes.length) { L.push('', 'NOTES LOGGED DURING THE EVENT'); notes.forEach(e => L.push(line(e))); }
             if (state.notes.trim()) L.push('', 'HANDOVER / NOTES', state.notes.trim());
-            L.push('', 'FULL EVENT LOG');
-            state.log.forEach(e => L.push(line(e)));
+            L.push('', 'FULL EVENT LOG (in order of event time)');
+            byTime(state.log).forEach(e => L.push(line(e)));
             return L.join('\n');
         };
 
@@ -3104,7 +3221,14 @@
             renderSummary();
             window.print();
         };
-        window.addEventListener('beforeprint', () => { if (state.startTime) renderSummary(); });
+        // Every printed page carries the record's title, date and start time, and "Page n of m"
+        const setPrintHeader = () => {
+            let st = $('print-page-style');
+            if (!st) { st = document.createElement('style'); st.id = 'print-page-style'; document.head.appendChild(st); }
+            const title = `Resuscitation record \\00B7  ${formatDate(state.startTime)} \\00B7  started ${formatClock(state.startTime)} \\00B7  ${MODE_LABEL[state.mode]}`.replace(/"/g, '');
+            st.textContent = `@page { margin: 16mm 12mm 16mm; @top-left { content: "${title}"; font: 9pt sans-serif; color: #334155; } @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 9pt sans-serif; color: #334155; } @bottom-left { content: "Resus Assist \\00B7  EM Evidence \\00B7  no patient identifiers are stored"; font: 8pt sans-serif; color: #64748b; } }`;
+        };
+        window.addEventListener('beforeprint', () => { if (state.startTime) { renderSummary(); setPrintHeader(); } });
 
         summaryContent.addEventListener('input', (e) => {
             const key = e.target.dataset && e.target.dataset.detail;
@@ -3152,6 +3276,7 @@
             if (state.mode === 'PAEDS') state.wetflag = state.patientWeight ? paedsDoses(state.patientWeight, state.patientAge) : null;
             pendingRestore = null;
             handoverNotes.value = state.notes || '';
+            customInterventionInput.value = $('log-note-input').value = state.noteDraft || '';
             applyProtocolStyling();
             populateReversible();
             renderSpecialCircs();
@@ -3239,6 +3364,7 @@
                 case 'pre-arrived': readStartInputs(); state.currentStep = 'PRE_ARREST_INFO'; updateUI(); break;
                 case 'pre-back': state.currentStep = 'START'; updateUI(); break;
                 case 'pre-continue': handleContinueFromPreArrest(); break;
+                case 'cpr-ago': setCprStartedAgo(b.dataset.mins); break;
                 case 'rhythm': handleRhythmChoice(b.dataset.rhythm); break;
                 case 'energy': {
                     const j = parseInt(b.dataset.energy, 10);
@@ -3261,14 +3387,20 @@
                     state.currentStep = 'NEO_AIRWAY';
                     updateUI();
                     break;
-                case 'neo-vent':
+                case 'neo-vent': {
+                    const u = beginUndo('HR ≥ 60');
                     addLog('HR ≥ 60 – ventilate', { type: 'rhythm', rhythm: 'HR ≥ 60' });
                     handleStartCpr('VENT');
+                    endUndo(u);
                     break;
-                case 'neo-cpr':
+                }
+                case 'neo-cpr': {
+                    const u = beginUndo('HR < 60');
                     addLog('HR < 60 – chest compressions, 100% oxygen', { type: 'rhythm', rhythm: 'HR < 60' });
                     handleStartCpr('CPR');
+                    endUndo(u);
                     break;
+                }
                 case 'rosc': handleRosc(); break;
                 case 'open-circs': case 'path-open': setMainActiveTab(specialCircsTab); break;
                 case 'path-tick': tickStep(b.dataset.circId, b.dataset.step); break;
@@ -3480,10 +3612,12 @@
         const addCustomNote = (input = customInterventionInput) => {
             const val = input.value.trim();
             if (!val || !state.startTime) return;
+            state.noteDraft = '';
             addLog(`Note: ${val}`, { type: 'note' });
             input.value = '';
             showToast('Note added to the log');
         };
+        [customInterventionInput, $('log-note-input')].forEach(inp => inp.addEventListener('input', () => { state.noteDraft = inp.value.slice(0, 300); save(); }));
         $('add-intervention-btn').addEventListener('click', () => addCustomNote());
         customInterventionInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') addCustomNote(); });
         $('log-note-add').addEventListener('click', () => addCustomNote($('log-note-input')));
@@ -3498,11 +3632,12 @@
             if (last && last.type === 'note' && last.message === `Note: ${chip.dataset.quickNote}` && Date.now() - last.t < 1500) return;
             addLog(`Note: ${chip.dataset.quickNote}`, { type: 'note' });
             showToast(`Logged: ${chip.dataset.quickNote}`);
+            if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); // Enter or Space must not log it again
         });
         // A note logged by mistake is struck through and marked, never deleted
         logContent.addEventListener('click', (e) => {
             const earlier = e.target.closest('[data-earlier]');
-            if (earlier) { backTime(earlier.dataset.earlier); return; }
+            if (earlier) { askBackTime(earlier.dataset.earlier); return; }
             const ve = e.target.closest('[data-void-entry]');
             if (ve) { voidEntry(ve.dataset.voidEntry); return; }
             const b = e.target.closest('[data-void-note]');

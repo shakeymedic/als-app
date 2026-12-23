@@ -1115,13 +1115,17 @@ for (const file of FILES) {
     await q.click('button[data-drug="adrenaline"]');
     const t0 = await S(q, () => state.log.find(e => e.key === 'adrenaline').t);
     await q.click('#log-tab');
-    await q.click('#log-list [data-earlier] >> nth=0');
     await q.waitForTimeout(600);
-    await q.click('#log-list [data-earlier] >> nth=0');
-    const adr = await S(q, () => { const e = state.log.find(x => x.key === 'adrenaline'); return { t: e.t, loggedAt: e.loggedAt, fixes: state.log.filter(x => x.type === 'correction' && x.message.startsWith('Time corrected')).length }; });
-    check(adr.t === t0 - 120000 && adr.loggedAt === t0 && adr.fixes === 2, 'a late entry can be moved back a minute at a time; the logged time is kept and each move is recorded', JSON.stringify(adr));
+    await q.click('#log-list [data-earlier] >> nth=0'); await q.waitForTimeout(600);
+    check((await q.locator('#app-dialog-buttons button').allInnerTexts()).join('|') === '1 min|2 min|Cancel', 'back-timing offers only the amounts that fit before the start', (await q.locator('#app-dialog-buttons button').allInnerTexts()).join('|'));
+    await dialogChoose(q, '1 min'); await q.waitForTimeout(600);
+    await q.click('#log-list [data-earlier] >> nth=0'); await q.waitForTimeout(600);
+    await dialogChoose(q, '1 min'); await q.waitForTimeout(600);
+    const adr = await S(q, () => { const e = state.log.find(x => x.key === 'adrenaline'); return { t: e.t, loggedAt: e.loggedAt, fixes: state.log.filter(x => x.type === 'correction' && x.message.startsWith('Time corrected')).length, msg: state.log.find(x => x.message.startsWith('Time corrected')).message }; });
+    check(adr.t === t0 - 120000 && adr.loggedAt === t0 && adr.fixes === 1, 'a late entry can be moved back more than once; the logged time is kept and there is one correction line', JSON.stringify(adr));
+    check(await S(q, () => { const l = [...document.querySelectorAll('#log-list > div')].map(d => d.textContent); const a = l.findIndex(x => x.includes('Adrenaline 1 mg given')), r = l.findIndex(x => x.includes('CPR cycle 2 started')); return a >= 0 && r >= 0 && a < r; }), 'the log is shown in order of event time, so a back-timed dose moves up');
     check((await text(q, '#timer-subline')).includes('last 02:0'), 'the adrenaline clock counts from the corrected time', await text(q, '#timer-subline'));
-    check(await q.locator('#log-list [data-earlier]').count() === 1, 'only drug, airway, access and note lines can be back-timed');
+    check(await q.locator('#log-list [data-earlier]').count() === 1, 'only drug, shock, airway, access, note and ROSC lines can be back-timed');
     const rec = await S(q, () => buildRecordText());
     check(rec.includes('(time corrected; logged '), 'the record marks a corrected time');
     await q.click('#view-summary-btn');
@@ -1323,6 +1327,90 @@ for (const file of FILES) {
     const sb = await S(q, () => { const r = document.getElementById('deliver-shock-btn').getBoundingClientRect(), bar = document.getElementById('phone-bar').getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom), Math.round(bar.top)]; });
     check(sb[0] > 0 && sb[1] < sb[2], 'small phone (360×640): the shock button is fully on screen above the bar', JSON.stringify(sb));
     check(await S(q, () => [...document.querySelectorAll('#phone-bar button')].every(b => b.scrollWidth <= b.clientWidth + 1)), 'small phone: bar labels fit their buttons');
+  }
+
+  // --- Committee scribe and record fixes (December 2026)
+  {
+    let q = await fresh({ width: 1366, height: 768 });
+    await q.click('#start-arrest-btn'); await q.clock.runFor(700);
+    const t0 = await S(q, () => state.startTime);
+    check(await q.isVisible('#cpr-ago'), 'first rhythm check offers "CPR started N min ago"');
+    check(await S(q, () => document.documentElement.scrollHeight <= innerHeight), '1366×768: the first rhythm check still fits with that row');
+    await q.click('[data-action="cpr-ago"][data-mins="3"]'); await q.clock.runFor(700);
+    check(await S(q, () => state.startTime) === t0 - 180000 && await S(q, () => state.recordStartedAt) === t0 && (await text(q, '#total-elapsed-time')).startsWith('03:0'), 'choosing 3 min ago moves the arrest clock back 3 minutes and keeps the time the record began');
+    await q.click('[data-action="cpr-ago"][data-mins="5"]'); await q.clock.runFor(700);
+    check(await S(q, () => state.startTime) === t0 - 300000, 'the choice can be changed (5 min ago counts from the record start, not from the last choice)');
+    await q.click('#rhythm-vf-btn'); await q.clock.runFor(700); await q.click('#deliver-shock-btn'); await q.clock.runFor(700);
+    let rec = await S(q, () => buildRecordText());
+    check(rec.includes('CPR started (time entered, not observed)') && rec.includes('Record started') && rec.includes('T+ = time since the start of the record'), 'record: entered CPR start, record start and what T+ means', rec.slice(0, 500));
+    // dialogs and the keyboard
+    await q.click('#log-tab'); await q.clock.runFor(700);
+    await q.locator('#log-list [data-earlier]').first().click(); await q.clock.runFor(700);
+    check(await S(q, () => document.getElementById('app-container').inert && document.getElementById('app-dialog').contains(document.activeElement)), 'an open dialog takes the focus and makes the page behind it inert');
+    const n0 = await S(q, () => state.log.length);
+    await q.keyboard.press('Enter'); await q.keyboard.press('Tab');
+    check(await S(q, () => state.log.length) === n0 && await S(q, () => document.getElementById('app-dialog').contains(document.activeElement)), 'Enter on a newly opened dialog does nothing, and Tab stays inside it');
+    await q.keyboard.press('Escape');
+    check(await q.isHidden('#app-dialog') && await S(q, () => !document.getElementById('app-container').inert), 'Escape cancels the dialog and frees the page');
+    await q.clock.runFor(700);
+    await q.locator('#log-list [data-earlier]').first().click(); await q.clock.runFor(700); await dialogChoose(q, '5 min'); await q.clock.runFor(700);
+    check(await S(q, () => { const e = state.log.find(x => x.type === 'shock'); return e.loggedAt - e.t; }) === 300000, 'a shock can be back-timed, by 5 minutes in one go');
+    await q.click('#view-summary-btn'); await q.keyboard.press('Tab'); await q.keyboard.press('Tab'); await q.keyboard.press('Tab');
+    check(await S(q, () => document.getElementById('summary-modal').contains(document.activeElement)), 'Tab stays inside the open record');
+    check(await S(q, () => getComputedStyle(document.querySelector('.summary-log')).maxHeight) === 'none', 'laptop: the full log in the record has no second scroll box');
+    check(await S(q, () => { const el = document.querySelector('.print-only'); return !!el && getComputedStyle(el).display === 'none' && /Scribe \/ recorded by/.test(el.textContent) && /Team leader: name and signature/.test(el.textContent); }), 'the printed record has a "to complete by hand" form (hidden on screen)');
+    await q.keyboard.press('Escape');
+    check(await q.isHidden('#summary-modal'), 'Escape closes the record');
+    // one-tap note chip does not repeat on Enter
+    await q.click('#guidance-tab'); await q.clock.runFor(700);
+    const notes0 = await S(q, () => state.log.filter(e => e.type === 'note').length);
+    await q.locator('#quick-notes [data-quick-note]').first().click(); await q.clock.runFor(2000);
+    await q.keyboard.press('Enter'); await q.keyboard.press('Space');
+    check(await S(q, () => state.log.filter(e => e.type === 'note').length) === notes0 + 1, 'a one-tap note is logged once; Enter or Space afterwards does not repeat it');
+    // a typed note survives a reload
+    await q.fill('#custom-intervention-input', 'K 6.9 on gas'); await q.clock.runFor(700);
+    const q2 = await fresh({ keepStorageFrom: q.context() });
+    check(await q2.inputValue('#custom-intervention-input') === 'K 6.9 on gas', 'a note typed but not yet added survives a reload');
+    check(q.errs.length === 0 && q2.errs.length === 0, 'no page errors (record fixes)', q.errs.concat(q2.errs).join(' | '));
+
+    // ROSC logged late can be moved back; time in arrest follows
+    q = await fresh();
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn'); await q.clock.runFor(100000);
+    await q.click('#rosc-btn'); await q.clock.runFor(40000);
+    const r0 = await S(q, () => state.roscTimes[0]);
+    await q.click('#log-tab'); await q.clock.runFor(700);
+    await q.locator('#log-list > div:has-text("ROSC achieved") [data-earlier]').click(); await q.clock.runFor(700); await dialogChoose(q, '1 min'); await q.clock.runFor(700);
+    check(await S(q, () => state.roscTimes[0]) === r0 - 60000 && (await text(q, '#total-elapsed-time')).startsWith('00:4'), 'ROSC logged late: moving it back 1 min shortens the time in arrest to match', await text(q, '#total-elapsed-time'));
+
+    // handover: CPR started N minutes ago
+    q = await fresh();
+    await q.click('#pre-arrested-btn'); await q.fill('#pre-cpr-ago', '12'); await q.click('#continue-from-pre-arrest-btn'); await q.clock.runFor(700);
+    check((await text(q, '#total-elapsed-time')).startsWith('12:0') && await S(q, () => state.startEntered), 'handover: "CPR started 12 minutes ago" sets the arrest clock');
+
+    // newborn: a wrong heart-rate choice can be undone
+    q = await fresh();
+    await q.click('button[data-mode="NEO"]'); await q.click('#start-arrest-btn'); await q.clock.runFor(700); await q.click('#neo-inflation-btn'); await q.clock.runFor(700);
+    await q.click('#neo-hr-lt60-btn'); await q.clock.runFor(700);
+    check(await q.isVisible('#undo-btn') && (await text(q, '#undo-btn')).includes('HR < 60'), 'newborn: Undo is offered after a heart-rate choice');
+    await q.click('#undo-btn'); await q.clock.runFor(700);
+    check(await S(q, () => state.currentStep) === 'ASSESS_RHYTHM' && await S(q, () => state.log.some(e => e.voided && e.rhythm === 'HR < 60')), 'newborn: Undo goes back to the heart-rate choice and marks the line as an error');
+    check(q.errs.length === 0, 'no page errors (newborn undo)', q.errs.join(' | '));
+
+    // an earlier rhythm line can be marked as an error in the record once Undo has gone
+    q = await fresh();
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn'); await q.clock.runFor(121000); await q.click('#rhythm-vf-btn'); await q.clock.runFor(700);
+    await q.click('#log-tab'); await q.clock.runFor(700);
+    check(await q.locator('#log-list > div:has-text("Rhythm: PEA") [data-void-entry]').count() === 1 && await q.locator('#log-list > div:has-text("Rhythm: VF") [data-void-entry]').count() === 0, 'log: an earlier rhythm line has "error"; the current one is corrected with Undo');
+    await q.locator('#log-list > div:has-text("Rhythm: PEA") [data-void-entry]').click();
+    check(await S(q, () => rhythmChecks().join(' ')).then(s => !s.includes('PEA') && s.includes('VF')), 'the voided rhythm leaves the record\'s rhythm list');
+
+    // touch tablet in the three-column layout: finger-sized targets
+    const tctx = await browser.newContext({ viewport: { width: 1024, height: 768 }, hasTouch: true });
+    const tp = await tctx.newPage(); tp.setDefaultTimeout(5000); await tp.clock.install(); await tp.goto(url);
+    await tp.click('#start-arrest-btn'); await tp.clock.runFor(700); await tp.click('#rhythm-pea-btn'); await tp.clock.runFor(700);
+    const small = await tp.evaluate(() => [...document.querySelectorAll('#app-container button')].filter(el => el.offsetWidth && el.getBoundingClientRect().height < 40).map(el => (el.id || el.textContent.trim().slice(0, 20)) + ':' + Math.round(el.getBoundingClientRect().height)));
+    check(small.length === 0, 'touch tablet (1024 px): no button under 40 px high during CPR', small.join(', '));
+    await tctx.close();
   }
 
   // --- Mobile: rhythm buttons visible without scrolling
