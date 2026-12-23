@@ -16,7 +16,7 @@ staff and does not replace local protocols.
 | ALS | [RCUK 2025 Adult advanced life support guidelines](https://www.resus.org.uk/professional-library/2025-resuscitation-guidelines/adult-advanced-life-support-guidelines) | Stacked shocks sentence, 14 Dec 2026 |
 | ANA | [RCUK Emergency treatment of anaphylaxis (2021)](https://www.resus.org.uk/library/additional-guidance/guidance-anaphylaxis/emergency-treatment) | Full guideline PDF, 14 Dec 2026 |
 | ERC | [ERC Guidelines 2025: Special circumstances in resuscitation](https://doi.org/10.1016/j.resuscitation.2025.110753), Resuscitation 2025;215 Suppl 1:110753 | Summary recommendations and the passages quoted below. The whole 69 pages were **not** read line by line |
-| PLS | RCUK 2025 Paediatric advanced life support guidelines | Paediatric wording was already in version 1.4 and is carried over unchanged; it was not re-read for this version |
+| PLS | RCUK 2025 Paediatric advanced life support guidelines | Paediatric wording was already in version 1.4. Re-read in full against the live RCUK page on 23 Dec 2026 (version 1.9) |
 
 ## Not verified, and deliberate choices
 
@@ -76,6 +76,8 @@ staff and does not replace local protocols.
 | --- | --- |
 | Potassium chloride 20 mmol IV/IO over 2–3 min, then 10 mmol over 2 min, then monitor | "Give 20 mmol potassium chloride IV/IO over 2-3 min, followed by 10 mmol over 2 min in hypokalaemic cardiac arrest, then monitor K+ level and adjust infusion rate accordingly." |
 | Correct magnesium at the same time | "Where appropriate, replace potassium and correct magnesium deficit concurrently." |
+| PLS (added 23 Dec 2026): potassium 1 mmol/kg (max 30 mmol) at 2 mmol/min for 10 min, rest over 5–10 min; repeat until K+ > 2.5 mmol/L | PLS table 3: "In cardiac arrest associated with severe hypokalaemia (< 2.5 mmol L-1), give 1 mmol kg-1 (max 30 mmol) potassium at 2 mmol min-1 for 10 min followed by the rest of the dose (if necessary) in 5-10 min. Repeat, if necessary, until the serum potassium is > 2.5 mmol L-1." |
+| PLS: magnesium sulphate 30–50 mg/kg IV for concurrent hypomagnesaemia | PLS: "Consider magnesium sulphate 30-50 mg kg-1 IV for concurrent hypomagnesaemia." |
 
 ### Hyperthermia, heat stroke (RCUK)
 
@@ -142,7 +144,7 @@ staff and does not replace local protocols.
 | Eight tick buttons: haemorrhage control, airway and oxygenation, left and right thoracostomy, relieve tamponade (thoracotomy), proximal vascular control, pelvic splint, blood products | TCA chart: "Control external catastrophic haemorrhage", "Secure airway and maximise oxygenation", "Bilateral chest decompression (thoracostomies)", "Relieve tamponade (penetrating chest injury)", "Proximal vascular control (manual aortic compression)", "Pelvic splint", "Blood products/massive haemorrhage protocol". The chart's single bilateral decompression box is split into left and right so each side is time-stamped |
 | Reversible causes take priority over chest compressions; by clinical priority, not in sequence | TCA chart: "Prioritise treatment of reversible causes over chest compressions"; "Perform interventions based on clinical priority, not sequential" |
 | Adrenaline prompt kept at the standard times but smaller | TCA chart continues with adult ALS. ERC: "The primary aim in traumatic cardiac arrest is to identify and treat any reversible cause which should take preference over inotrope/vasopressor" use; the paper describes the role of inotropes and vasopressors in traumatic cardiac arrest as unclear. The demotion of the prompt is the app owner's decision (14 Dec 2026) |
-| Thoracotomy needs expertise, equipment, environment and elapsed time no longer than 15 min | TCA chart: "Expertise? Equipment? Environment? Elapsed time? < 15 min". ERC "four E rule": elapsed time before "resuscitative thoracotomy should not be longer than 15 min" |
+| Thoracotomy needs expertise, equipment, environment and elapsed time less than 15 min (wording changed 23 Dec 2026 from "no longer than") | TCA chart: "Expertise? Equipment? Environment? Elapsed time? < 15 min". ERC "four E rule": elapsed time before "resuscitative thoracotomy should not be longer than 15 min" |
 | After ROSC: damage control surgery / resuscitation. No ROSC: consider termination | TCA chart: "In-hospital: Damage control surgery/resuscitation"; "Consider termination of resuscitation" |
 
 ### Anaphylaxis (RCUK, ANA)
@@ -204,7 +206,7 @@ The app asks after each stacked shock whether the rhythm is still VF/pVT, so few
 
 | In the app | Source sentence |
 | --- | --- |
-| Manual left uterine displacement from 20 weeks, kept up throughout | RCUK: "Above 20 weeks gestation, relieve aortocaval compression as early as possible and maintain it throughout resuscitation. Manual left uterine displacement in maternal cardiac arrest is preferred over the lateral tilt" |
+| Manual left uterine displacement above 20 weeks (was "from 20 weeks" until 23 Dec 2026), kept up throughout | RCUK: "Above 20 weeks gestation, relieve aortocaval compression as early as possible and maintain it throughout resuscitation. Manual left uterine displacement in maternal cardiac arrest is preferred over the lateral tilt" |
 | Call the obstetric and neonatal teams | ERC: "Early involvement of obstetric, anaesthetic, critical care, and neonatal teams." |
 | Prepare for resuscitative hysterotomy now; perform as soon as possible | RCUK: "Resuscitative hysterotomy is a time-sensitive intervention. Preparation to perform the procedure should be undertaken early; it should be performed as soon as possible, at the site of cardiac arrest by a skilled team." |
 | "As soon as possible after the 2nd CPR cycle"; alert from the 3rd cycle | The app owner's settled wording, already in the app before this version. RCUK gives no cycle number |

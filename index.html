@@ -578,7 +578,7 @@
                     ['Do not use calcium in children in cardiac arrest.', 'r'],
                     ['Consider extracorporeal potassium removal; consider ECPR.', 'r']
                 ] },
-            { id: 'hypokalaemia', name: 'Hypokalaemia', group: 'Special causes', src: ['rcuk'], adultOnly: true,
+            { id: 'hypokalaemia', name: 'Hypokalaemia', group: 'Special causes', src: ['rcuk'],
                 causes: ['Hyper/hypokalaemia & metabolic'],
                 steps: [
                     { id: 'k20', text: 'Potassium chloride 20 mmol IV/IO over 2–3 min', btn: 'Potassium chloride 20 mmol', log: 'potassium chloride 20 mmol IV/IO given', prompt: true },
@@ -586,7 +586,15 @@
                     { id: 'mg', text: 'Where appropriate, correct magnesium deficit at the same time', btn: 'Magnesium given', log: 'magnesium given' },
                     { id: 'monitor', text: 'Monitor the potassium level and adjust the infusion rate' }
                 ],
-                changes: ['Standard rhythm checks, shocks and adrenaline.'] },
+                changes: ['Standard rhythm checks, shocks and adrenaline.'],
+                // RCUK 2025 PLS: "In cardiac arrest associated with severe hypokalaemia (< 2.5 mmol L-1), give 1 mmol kg-1 (max 30 mmol)
+                // potassium at 2 mmol min-1 for 10 min followed by the rest of the dose (if necessary) in 5-10 min. Repeat, if necessary,
+                // until the serum potassium is > 2.5 mmol L-1. Consider magnesium for concomitant hypomagnesaemia."
+                paeds: () => [
+                    [`Cardiac arrest with severe hypokalaemia (< 2.5 mmol/L): potassium ${kgDose(1, 'mmol', 30)} IV at 2 mmol/min for 10 min, then the rest of the dose (if needed) over 5–10 min.`, 'a'],
+                    ['Repeat if necessary until the serum potassium is > 2.5 mmol/L.', 'r'],
+                    ['Concurrent hypomagnesaemia: consider magnesium sulphate 30–50 mg/kg IV.', 'a']
+                ] },
             { id: 'hyperthermia', name: 'Hyperthermia (heat stroke)', group: 'Special causes', src: ['rcuk'], adultOnly: true, temp: true,
                 causes: ['Hypo/hyperthermia'],
                 steps: [
@@ -690,7 +698,7 @@
                 changes: [
                     'Prioritise treatment of reversible causes over chest compressions. Perform interventions by clinical priority, not in sequence.',
                     `Adrenaline is prompted at the standard times but smaller: reversible causes first. ${ERC}: the role of vasopressors in traumatic arrest is unclear and treating reversible causes takes preference.`,
-                    `Resuscitative thoracotomy needs all four: expertise, equipment, environment, and elapsed time from loss of vital signs no longer than 15 min (RCUK algorithm; ${ERC}).`,
+                    `Resuscitative thoracotomy needs all four: expertise, equipment, environment, and elapsed time from loss of vital signs less than 15 min (RCUK algorithm; ${ERC}).`,
                     'ROSC in hospital: damage control surgery / resuscitation. No ROSC: consider termination of resuscitation.'
                 ],
                 rosc: ['Traumatic arrest: damage control surgery / resuscitation'],
@@ -773,7 +781,7 @@
                 ] },
             { id: 'pregnancy', name: 'Pregnancy', group: 'Special patient groups', src: ['rcuk', 'erc'], paedsAdult: true,
                 steps: [
-                    { id: 'lud', text: 'Manual left uterine displacement (from 20 weeks), kept up throughout', btn: 'Uterine displacement', log: 'manual left uterine displacement' },
+                    { id: 'lud', text: 'Manual left uterine displacement (above 20 weeks), kept up throughout', btn: 'Uterine displacement', log: 'manual left uterine displacement' },
                     { id: 'teams', text: 'Call the obstetric and neonatal teams', btn: 'Obstetric + neonatal called', log: 'obstetric and neonatal teams called' },
                     { id: 'prepare', text: 'Prepare for resuscitative hysterotomy now' },
                     { id: 'access', text: `IV/IO access above the diaphragm if possible (${ERC})` },
@@ -782,7 +790,7 @@
                     { id: 'causes', text: 'Seek the 4 Ps: pre-eclampsia and eclampsia, puerperal sepsis, placental and uterine complications, peripartum cardiomyopathy' }
                 ],
                 changes: [
-                    'Prepare for resuscitative hysterotomy from the start; if no ROSC, deliver as soon as possible after the 2nd CPR cycle if uterus ≥ 20 weeks.',
+                    'Prepare for resuscitative hysterotomy from the start; if no ROSC, deliver as soon as possible after the 2nd CPR cycle if above 20 weeks.',
                     'From the 3rd cycle the hysterotomy prompt becomes an alert until it is ticked.'
                 ] }
         ];
@@ -828,7 +836,7 @@
         // Pad position. Adult: RCUK 2025 ALS. Child: RCUK 2025 paediatric life support ("Use the anteroposterior
         // position in infants and children weighing less than 25 kg"; either position above that).
         const padText = () => {
-            if (state.mode !== 'PAEDS') return 'Pad placement (RCUK 2025): sternal pad below right clavicle; lateral pad mid-axillary line, directly under the armpit (V6 position).';
+            if (state.mode !== 'PAEDS') return 'Pad placement (RCUK 2025): antero-lateral. Sternal pad below the right clavicle; lateral (apical) pad directly below the armpit in the mid-axillary line.';
             const ap = 'front pad mid-chest just left of the sternum, back pad in the middle of the back between the shoulder blades';
             const al = 'one pad below the right clavicle, the other in the left armpit';
             const w = state.wetflag ? state.wetflag.weight : null;
@@ -1339,7 +1347,7 @@
             const lysis = stepTimes('pe', 'lysis')[0];
             if (sc.pe && adult && lysis) li('text-slate-700 font-semibold', `PE: thrombolysis given ${formatTime((now - lysis) / 1000)} ago – consider continuing CPR for 60–90 min after the drug`);
             if (traumaAdult() && !stepDone('trauma', 'tamponade')) {
-                li('text-slate-700', `Resuscitative thoracotomy needs expertise, equipment, environment and elapsed time from loss of vital signs no longer than 15 min (this record: ${formatTime(arrestSeconds(now))})`);
+                li('text-slate-700', `Resuscitative thoracotomy needs expertise, equipment, environment and elapsed time from loss of vital signs less than 15 min (this record: ${formatTime(arrestSeconds(now))})`);
             }
             if (sc.anaphylaxis && adult && state.counts.fluids > 0) {
                 li('text-slate-700', `Anaphylaxis: fluid given ${state.counts.fluids * 500} ml (${state.counts.fluids} × 500 ml) – large volumes may be needed`);
@@ -1422,7 +1430,7 @@
             if (state.mode === 'NEO') {
                 if (state.neoPhase === 'VENT') {
                     li('text-blue-600 font-semibold', 'Watch for chest movement with each breath');
-                    li('', 'Acceptable pre-ductal SpO₂: 3 min 70–75% · 5 min 80–85% · 10 min 85–95%');
+                    li('', 'Acceptable pre-ductal SpO₂: 3 min 70–75% · 5 min 80–85% · 10 min 85–95% – titrate oxygen to the target');
                 } else {
                     li('text-blue-600 font-semibold', 'Increase oxygen to 100%');
                     if (!hasAdvancedAirway()) li('', 'Consider SGA or tracheal intubation');
@@ -1800,6 +1808,7 @@
                                 <li>Dry, stimulate, keep warm; assess tone, breathing, heart rate</li>
                                 <li>Open airway: neutral head position</li>
                                 <li><strong>5 inflation breaths</strong>: 2–3 s each, 30 cmH₂O (25 cmH₂O if &lt; 32 weeks)</li>
+                                <li>PEEP 6 cmH₂O if possible; SpO₂ ± ECG monitoring</li>
                                 <li>Start in 21% O₂ (air) if ≥ 32 weeks; ≥ 30% O₂ if &lt; 32 weeks</li>
                             </ul>
                             <button id="neo-inflation-btn" data-action="neo-inflation" class="mt-6 w-full bg-pink-600 hover:bg-pink-700 text-white font-bold py-5 px-4 rounded-lg text-xl shadow-lg">
@@ -1864,7 +1873,7 @@
                     let energyHtml;
                     if (mode === 'ADULT') {
                         energyHtml = `
-                            <p class="text-xl text-slate-600 mb-3">Energy: <strong>150–200 J biphasic (per device); escalate if possible</strong></p>
+                            <p class="text-xl text-slate-600 mb-3">Energy: <strong>at least 150 J biphasic (pulsed biphasic 130–150 J); escalate if the device allows</strong><span class="block text-base">Device settings unknown: use the highest energy</span></p>
                             <div class="flex flex-wrap items-center justify-center gap-2 mb-6 text-sm">
                                 <span class="text-slate-400">Record energy (optional):</span>
                                 ${[150, 200, 360].map(j => `<button data-action="energy" data-energy="${j}" class="px-4 py-1 min-h-[44px] lg:min-h-0 rounded-full border ${state.shockEnergy === j ? 'bg-red-600 text-white border-red-600' : 'bg-white text-slate-600 border-slate-300'}">${j} J</button>`).join('')}
