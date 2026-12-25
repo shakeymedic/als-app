@@ -201,29 +201,30 @@ for (const file of FILES) {
   p = await fresh();
   await p.click('button[data-mode="PAEDS"]');
   const ageWeight = async (age) => { await p.fill('#input-age', String(age)); await p.click('button[data-action="calc-age"]'); return S(p, () => state.patientWeight); };
-  check(await ageWeight(0.5) === 7, 'APLS weight 6 months = 7 kg');
-  check(await ageWeight(5) === 18, 'APLS weight 5 yr = 18 kg');
-  check(await ageWeight(6) === 25, 'APLS weight 6 yr = 25 kg');
-  check(await ageWeight(10) === 37, 'APLS weight 10 yr = 37 kg');
-  check(await ageWeight(11) === 40, 'APLS weight 11 yr = 40 kg');
-  check(await ageWeight(5.1) === 18.2, 'APLS weight 5.1 yr = 18.2 kg (no jump just above 5)');
-  check(await ageWeight(5.9) === 19.8, 'APLS weight 5.9 yr uses the 1-5 year formula');
-  check(await S(p, () => state.weightSource) === 'estimated from age', 'age 12 or under: plain "estimated from age"');
-  check(await ageWeight(15) === 52 && (await S(p, () => state.weightSource)).includes('not validated above 12'), 'over 12 years: estimate flagged as not validated');
-  check((await text(p, '#toast')).includes('Over 12 years'), 'over 12 years: warning shown');
+  check(await ageWeight(0.5) === 7, 'RCUK chart weight 6 months = 7 kg');
+  check(await ageWeight(5) === 18, 'RCUK chart weight 5 yr = 18 kg');
+  check(await ageWeight(6) === 20, 'RCUK chart weight 6 yr = 20 kg');
+  check(await ageWeight(10) === 30, 'RCUK chart weight 10 yr = 30 kg');
+  check(await ageWeight(11) === 34, 'RCUK chart weight 11 yr = 34 kg (between the 10 and 12 year rows)');
+  check(await ageWeight(14) === 50, 'RCUK chart weight 14 yr = 50 kg');
+  check(await ageWeight(5.1) === 18.2, 'chart weight 5.1 yr = 18.2 kg (read in proportion between rows)');
+  check(await ageWeight(5.9) === 19.8, 'chart weight 5.9 yr = 19.8 kg');
+  check(await S(p, () => state.weightSource) === 'estimated from age', 'age 14 or under: plain "estimated from age"');
+  check(await ageWeight(15) === 50 && (await S(p, () => state.weightSource)).includes('RCUK chart stops at 14'), 'over 14 years: estimate stays at 50 kg and is flagged');
+  check((await text(p, '#toast')).includes('Over 14 years'), 'over 14 years: warning shown');
   p = await fresh();
   await p.click('button[data-mode="PAEDS"]');
   await p.fill('#input-weight', '120'); await p.locator('#input-weight').blur();
   let wf = await text(p, '#wetflag-results');
   check(wf.includes('1000 mcg') && wf.includes('capped at 1 mg') && wf.includes('300 mg') && wf.includes('adult dose'), 'paeds dose caps (adrenaline 1 mg, amiodarone 300 mg, energy)', wf);
   check(wf.includes('enter age for tube size'), 'no tube size shown when age unknown');
-  check(wf.includes('Fluid bolus: 500 ml (10 ml/kg, capped at 500 ml)') && wf.includes('Glucose 10%: 200 ml (2 ml/kg, capped at 200 ml)'), 'paeds volume caps at 120 kg (fluid 500 ml, glucose 200 ml)', wf);
+  check(wf.includes('Fluid bolus: 500 ml (10 ml/kg, capped at 500 ml)') && wf.includes('Glucose 10%: 50 ml (2 ml/kg, capped at 50 ml)'), 'paeds volume caps at 120 kg (fluid 500 ml, glucose 50 ml as the RCUK chart)', wf);
   await p.fill('#input-weight', '50'); await p.locator('#input-weight').blur();
   wf = await text(p, '#wetflag-results');
-  check(wf.includes('Fluid bolus: 500 ml (10 ml/kg)') && wf.includes('Glucose 10%: 100 ml (2 ml/kg)'), 'paeds 50 kg: volumes not capped', wf);
+  check(wf.includes('Fluid bolus: 500 ml (10 ml/kg)') && wf.includes('Glucose 10%: 50 ml (2 ml/kg, capped at 50 ml)'), 'paeds 50 kg: fluid not capped, glucose capped at 50 ml', wf);
   await p.fill('#input-weight', '60'); await p.locator('#input-weight').blur();
   wf = await text(p, '#wetflag-results');
-  check(wf.includes('Fluid bolus: 500 ml (10 ml/kg, capped at 500 ml)') && wf.includes('Glucose 10%: 120 ml (2 ml/kg)'), 'paeds 60 kg: fluid capped, glucose not', wf);
+  check(wf.includes('Fluid bolus: 500 ml (10 ml/kg, capped at 500 ml)') && wf.includes('Glucose 10%: 50 ml (2 ml/kg, capped at 50 ml)'), 'paeds 60 kg: fluid and glucose capped', wf);
   await p.fill('#input-weight', '20'); await p.locator('#input-weight').blur();
   await p.click('#start-arrest-btn');
   await p.click('#rhythm-asys-btn');
@@ -289,13 +290,13 @@ for (const file of FILES) {
     await q.click('button[data-mode="PAEDS"]');
     await q.fill('#input-age', '5'); await q.fill('#input-weight', '25'); await q.click('button[data-action="calc-age"]');
     check(await S(q, () => [state.patientWeight, state.weightSource, state.patientAge].join()) === '25,entered,5', 'WETFLAG: typed weight kept when Calculate is pressed with an age', await S(q, () => [state.patientWeight, state.weightSource, state.patientAge].join()));
-    check((await text(q, '#wetflag-results')).includes('cuffed 4.5–5.0 mm'), 'tube size between two sizes is shown as both', await text(q, '#wetflag-results'));
+    check((await text(q, '#wetflag-results')).includes('cuffed 4.5–5.0, uncuffed 5.0–5.5 mm'), 'tube size given as a range on the RCUK chart is shown as both', await text(q, '#wetflag-results'));
     await q.fill('#input-weight', ''); await q.locator('#input-weight').blur();
     check(await S(q, () => [state.patientWeight, state.weightSource].join()) === '18,estimated from age', 'WETFLAG: emptying the weight box goes back to the age estimate');
     await q.fill('#input-weight', '0.2'); await q.locator('#input-weight').blur();
     check(await S(q, () => state.patientWeight) === 18, 'WETFLAG: weight under 0.5 kg refused');
     await q.fill('#input-age', '6'); await q.fill('#input-weight', '25'); await q.locator('#input-weight').blur(); await q.click('button[data-action="calc-age"]');
-    check((await text(q, '#wetflag-results')).includes('cuffed 5.0 mm (uncuffed 5.5 mm)'), 'tube size on an exact size is shown as one size', await text(q, '#wetflag-results'));
+    check((await text(q, '#wetflag-results')).includes('cuffed 5.0, uncuffed 5.5 mm'), 'tube size given as one size on the RCUK chart is shown as one size', await text(q, '#wetflag-results'));
     await q.click('#start-arrest-btn'); await q.click('#rhythm-vf-btn');
     check((await text(q, '#pad-note')).includes('25 kg or more') && (await text(q, '#pad-note')).includes('left armpit'), 'PLS pads: 25 kg or more wording', await text(q, '#pad-note'));
     q = await fresh();
@@ -582,7 +583,7 @@ for (const file of FILES) {
     check(g.includes('Give adrenaline 1 mg'), 'PE: standard adrenaline unchanged');
     check((await text(q, '[data-banner="pe"]')).includes('Bedside echocardiography') && !(await text(q, '[data-banner="pe"]')).includes('fibrinolytic'), 'strip does not repeat the action already shown as a large prompt');
     await q.click('[data-path-step="pe:lysis"]');
-    check((await log(q)).some(m => m === 'Pulmonary embolism: thrombolysis (fibrinolytic drug) given'), 'pathway button beside the drugs logs the action', JSON.stringify(await log(q)));
+    check((await log(q)).some(m => m.startsWith('Pulmonary embolism: thrombolysis (fibrinolytic drug) given')), 'pathway button beside the drugs logs the action', JSON.stringify(await log(q)));
     await q.click('[data-banner="pe"] [data-action="path-tick"]');
     check((await log(q)).some(m => m.startsWith('Pulmonary embolism: Bedside echocardiography')), 'strip Done button logs its action');
     await q.click('#special-circs-tab'); await q.click('[data-circ="pe"] [data-step-undo="echo"]'); await q.click('#guidance-tab');
@@ -716,7 +717,7 @@ for (const file of FILES) {
     check(l2.includes('Traumatic arrest: left thoracostomy') && l2.includes('Traumatic arrest: right thoracostomy'), 'trauma: thoracostomies logged by side');
     check(g.includes('prepare for resuscitative hysterotomy now'), 'trauma + pregnancy: hysterotomy preparation still prompted', g);
     for (let i = 0; i < 2; i++) { await q.clock.runFor(121000); await q.click('#rhythm-pea-btn'); }
-    check((await text(q, '[data-banner="pregnancy"]')).includes('Resuscitative hysterotomy') && (await q.locator('[data-banner="pregnancy"]').getAttribute('class')).includes('border-red-500'), 'pregnancy: hysterotomy becomes the alert from the 3rd cycle');
+    check((await text(q, '[data-banner="pregnancy"]')).includes('resuscitative hysterotomy') && (await q.locator('[data-banner="pregnancy"]').getAttribute('class')).includes('border-red-500'), 'pregnancy: hysterotomy becomes the alert from the 3rd cycle');
     await q.click('[data-banner="pregnancy"] [data-action="path-tick"]');
     g = await text(q, '#guidance-content');
     check(!g.includes('resuscitative hysterotomy now') && (await log(q)).includes('Pregnancy: resuscitative hysterotomy started'), 'pregnancy: prompt stops once the hysterotomy is logged', g);
@@ -819,6 +820,8 @@ for (const file of FILES) {
   check((await flash()).includes('warn') && (await text(p, '#check-banner-title')).includes('RHYTHM / PULSE CHECK IN'), 'amber warning 15 s before the check', await flash());
   await p.clock.runFor(5000); // 9 s left
   check((await flash()).includes('count'), 'red flashing in the last 10 s');
+  // Freeze the page clock so a slow machine can't let the 0.6 s tap guard run out in real time before the tap below
+  await p.clock.pauseAt(await p.evaluate(() => Date.now()) + 50);
   await p.clock.runFor(10000);
   check((await flash()).includes('now') && (await text(p, '#check-banner-title')).includes('CHECK RHYTHM NOW'), 'flash + "check rhythm now" when the cycle ends');
   let said = await p.evaluate(() => window.__said);
@@ -827,7 +830,7 @@ for (const file of FILES) {
   check(said[0].startsWith('Rhythm and pulse check in 15 seconds') && ['10', '5', '4', '3', '2', '1'].every(n => said.includes(n)) && said.at(-1).includes('Check rhythm now'), 'spoken countdown 15, 10, 5-1 then "check rhythm now"', JSON.stringify(said));
   await p.click('#rhythm-vf-btn');
   check(await S(p, () => state.currentStep) === 'ASSESS_RHYTHM', 'a tap in the first 0.6 s after the screen changes by itself is ignored');
-  await p.clock.runFor(700); await p.click('#rhythm-vf-btn');
+  await p.clock.runFor(700); await p.clock.resume(); await p.click('#rhythm-vf-btn');
   check(!(await flash()).match(/warn|count|now/) && await p.isHidden('#check-banner'), 'alert clears once the rhythm is chosen');
   await p.click('#deliver-shock-btn'); await p.clock.runFor(110000); await p.click('#rosc-btn');
   check(!(await flash()).match(/warn|count|now/) && await p.isHidden('#check-banner'), 'alert clears on ROSC mid-countdown');
@@ -869,7 +872,7 @@ for (const file of FILES) {
     await p.click('button[data-mode="PAEDS"]'); await p.fill('#input-age', '5'); await p.click('button[data-action="calc-age"]');
     check(await fits(), `${w}×${h}: paediatric start screen fits`);
     await p.click('#start-arrest-btn'); await p.click('#rhythm-asys-btn');
-    check(await fits(), `${w}×${h}: paediatric CPR fits`);
+    check(await fits(), `${w}×${h}: paediatric CPR fits`, await S(p, () => `page +${document.documentElement.scrollHeight - innerHeight}; ` + ['left-column', 'main-panel', 'right-column', 'content-area'].map(id => { const e = document.getElementById(id); return e ? `${id} +${e.scrollHeight - e.clientHeight}` : ''; }).join(', ') + `; fonts ${getComputedStyle(document.body).fontFamily}`));
   }
 
   // --- December 2026 plan items 1 to 10: undo, Given buttons, old record question, age at Start, lidocaine, touch targets
@@ -922,7 +925,7 @@ for (const file of FILES) {
     await q.click('#rhythm-vf-btn');
     check((await q.locator('button[data-drug="lidocaine"]').innerText()).includes('18 mg'), 'paediatric lidocaine is 1 mg/kg');
     check(await S(q, () => [paedsDoses(20).energyText, paedsDoses(40).energyText, paedsDoses(60).energyText].join(' | ')) === '80 J (4 J/kg) | 160 J (4 J/kg; no higher than the adult dose for this defibrillator, 120–200 J) | Adult dose, 120–200 J depending on the defibrillator (4 J/kg would be 240 J, above the adult dose)', 'paediatric energy wording from 30 kg', await S(q, () => [paedsDoses(20).energyText, paedsDoses(40).energyText, paedsDoses(60).energyText].join(' | ')));
-    check(await S(q, () => paedsInfoLines().join(' ')).then(t => t.includes('not from RCUK')), 'tube formula is labelled as not from RCUK');
+    check(await S(q, () => paedsInfoLines().join(' ')).then(t => t.includes('(formula, not RCUK)') && t.includes('ETT (RCUK chart): cuffed 4.5–5.0, uncuffed 5.0–5.5 mm; ~15.8 cm at lips')), 'tube sizes from the RCUK chart; the depth formula is labelled as not from RCUK');
     q = await fresh();
     await q.click('button[data-mode="NEO"]');
     check(await S(q, () => neoInfoLines().join(' ')).then(t => t.includes('350 mcg = 3.5 ml of 1:10,000 (100 mcg/kg)')), 'newborn tracheal adrenaline 100 mcg/kg is shown', await S(q, () => neoInfoLines().join(' | ')));
@@ -964,13 +967,13 @@ for (const file of FILES) {
     check(await q.isVisible('#rosc-btn') && (await text(q, '#manual-check-btn')).includes('Check rhythm now'), 'during CPR the controls show ROSC and "Check rhythm now"');
     const gap = await S(q, () => { const u = document.getElementById('undo-btn').getBoundingClientRect(), e = document.getElementById('end-arrest-btn').getBoundingClientRect(); return [document.getElementById('timer-container').contains(document.getElementById('undo-btn')), Math.round(Math.abs(e.top - u.bottom))]; });
     check(gap[0] && gap[1] > 100, 'Undo sits in the timer card, well away from End Arrest', gap.join());
-    check(await S(q, () => document.querySelector('button[data-drug="amiodarone"]').className.includes('opacity-50')) === false, 'amiodarone is not dimmed in a shockable rhythm');
+    check(await S(q, () => document.querySelector('button[data-drug="amiodarone"]').className.includes('drug-dim')) === false, 'amiodarone is not dimmed in a shockable rhythm');
     await q.clock.runFor(121000); await q.click('#rhythm-vf-btn');
     check(await q.locator('#pad-note').count() === 0, 'pad placement text is not repeated after the first shock');
     await q.click('button[data-action="shock-back"]'); await q.waitForTimeout(600); await q.click('#rhythm-asys-btn');
-    check(await S(q, () => [...document.querySelectorAll('#interventions-buttons-grid button[data-drug]')].map(b => b.dataset.drug + (b.className.includes('opacity-50') ? ':dim' : '')).join()) === 'adrenaline,amiodarone:dim,fluids', 'amiodarone is dimmed in a non-shockable rhythm, adrenaline is not', await S(q, () => [...document.querySelectorAll('#interventions-buttons-grid button[data-drug]')].map(b => b.dataset.drug + (b.className.includes('opacity-50') ? ':dim' : '')).join()));
+    check(await S(q, () => [...document.querySelectorAll('#interventions-buttons-grid button[data-drug]')].map(b => b.dataset.drug + (b.className.includes('drug-dim') ? ':dim' : '')).join()) === 'adrenaline,amiodarone:dim,fluids', 'amiodarone is dimmed in a non-shockable rhythm, adrenaline is not', await S(q, () => [...document.querySelectorAll('#interventions-buttons-grid button[data-drug]')].map(b => b.dataset.drug + (b.className.includes('drug-dim') ? ':dim' : '')).join()));
     await q.waitForTimeout(600); await q.click('#rosc-btn');
-    check(await S(q, () => [...document.querySelectorAll('#interventions-buttons-grid button[data-drug]')].filter(b => b.className.includes('opacity-50')).map(b => b.dataset.drug).join()) === 'adrenaline,amiodarone', 'after ROSC the arrest drugs are dimmed but still there');
+    check(await S(q, () => [...document.querySelectorAll('#interventions-buttons-grid button[data-drug]')].filter(b => b.className.includes('drug-dim')).map(b => b.dataset.drug).join()) === 'adrenaline,amiodarone', 'after ROSC the arrest drugs are dimmed but still there');
     check(q.errs.length === 0, 'no page errors (quick wins)', q.errs.join(' | '));
   }
 
@@ -1013,7 +1016,7 @@ for (const file of FILES) {
     const lay = await S(q, () => { const r = id => document.getElementById(id).getBoundingClientRect(); return { bar: Math.round(r('phone-bar').bottom), big: !!document.getElementById('cpr-cycle-timer-large').offsetParent, small: document.getElementById('cpr-cycle-timer-small').offsetParent !== null, settingsIn: document.getElementById('controls-panel').contains(document.getElementById('settings-row')), table: !!document.getElementById('reversible-causes-container').offsetParent, actions: Math.round(r('considerations').top) }; });
     check(lay.bar === H && !lay.big && lay.small && lay.settingsIn && !lay.table, 'phone CPR: bar fixed at the bottom, one countdown, settings moved below the controls, cause table replaced', JSON.stringify(lay));
     check(lay.actions < 400, 'phone CPR: clinical actions start in the top half of the screen', String(lay.actions));
-    check(await S(q, () => document.getElementById('bar-amiodarone').className.includes('opacity-50')), 'bar: amiodarone dimmed in a non-shockable rhythm');
+    check(await S(q, () => document.getElementById('bar-amiodarone').className.includes('drug-dim')), 'bar: amiodarone dimmed in a non-shockable rhythm');
     await q.waitForTimeout(600); await q.click('#bar-adrenaline');
     check(await S(q, () => state.counts.adrenaline) === 1 && (await log(q)).includes('Adrenaline 1 mg given') && (await text(q, '#bar-adrenaline')).includes('1'), 'bar: Adrenaline logs the same dose as the drug button and shows the count');
     await q.click('[data-chip-cause="Hypoxia"]');
@@ -1073,7 +1076,7 @@ for (const file of FILES) {
     check(ql.filter(m => m === 'Note: Blood gas taken').length === 1 && ql.includes('Note: K+ 6.9 on gas'), 'notes from the log tab are logged once each', JSON.stringify(ql.slice(-4)));
     check((await q.locator('#log-list > div').first().innerText()).includes('Blood gas taken'), 'phone: the newest log line is first');
     await q.waitForTimeout(600);
-    await q.click('#log-list [data-void-note] >> nth=0');
+    await q.click('#log-list [data-void-note] >> nth=0'); await dialogChoose(q, 'Mark as error');
     check(await S(q, () => state.log.some(e => e.message === 'Note: Blood gas taken' && e.voided) && state.log[state.log.length - 1].type === 'correction'), 'a note logged by mistake is marked entered in error, with a correction line');
     await q.waitForTimeout(600);
     await q.click('button[data-drug="adrenaline"]');
@@ -1343,7 +1346,7 @@ for (const file of FILES) {
     check(await S(q, () => state.startTime) === t0 - 300000, 'the choice can be changed (5 min ago counts from the record start, not from the last choice)');
     await q.click('#rhythm-vf-btn'); await q.clock.runFor(700); await q.click('#deliver-shock-btn'); await q.clock.runFor(700);
     let rec = await S(q, () => buildRecordText());
-    check(rec.includes('CPR started (time entered, not observed)') && rec.includes('Record started') && rec.includes('T+ = time since the start of the record'), 'record: entered CPR start, record start and what T+ means', rec.slice(0, 500));
+    check(rec.includes('CPR started (time entered, not observed)') && rec.includes('Record started') && rec.includes('T+ = time since CPR started (entered time)'), 'record: entered CPR start, record start and what T+ means', rec.slice(0, 500));
     // dialogs and the keyboard
     await q.click('#log-tab'); await q.clock.runFor(700);
     await q.locator('#log-list [data-earlier]').first().click(); await q.clock.runFor(700);
@@ -1359,7 +1362,7 @@ for (const file of FILES) {
     await q.click('#view-summary-btn'); await q.keyboard.press('Tab'); await q.keyboard.press('Tab'); await q.keyboard.press('Tab');
     check(await S(q, () => document.getElementById('summary-modal').contains(document.activeElement)), 'Tab stays inside the open record');
     check(await S(q, () => getComputedStyle(document.querySelector('.summary-log')).maxHeight) === 'none', 'laptop: the full log in the record has no second scroll box');
-    check(await S(q, () => { const el = document.querySelector('.print-only'); return !!el && getComputedStyle(el).display === 'none' && /Scribe \/ recorded by/.test(el.textContent) && /Team leader: name and signature/.test(el.textContent); }), 'the printed record has a "to complete by hand" form (hidden on screen)');
+    check(await S(q, () => { const el = [...document.querySelectorAll('.print-only')].find(x => /Scribe/.test(x.textContent)); return !!el && getComputedStyle(el).display === 'none' && /Scribe \/ recorded by/.test(el.textContent) && /Team leader: name and signature/.test(el.textContent); }), 'the printed record has a "to complete by hand" form (hidden on screen)');
     await q.keyboard.press('Escape');
     check(await q.isHidden('#summary-modal'), 'Escape closes the record');
     // one-tap note chip does not repeat on Enter
@@ -1381,7 +1384,7 @@ for (const file of FILES) {
     const r0 = await S(q, () => state.roscTimes[0]);
     await q.click('#log-tab'); await q.clock.runFor(700);
     await q.locator('#log-list > div:has-text("ROSC achieved") [data-earlier]').click(); await q.clock.runFor(700); await dialogChoose(q, '1 min'); await q.clock.runFor(700);
-    check(await S(q, () => state.roscTimes[0]) === r0 - 60000 && (await text(q, '#total-elapsed-time')).startsWith('00:4'), 'ROSC logged late: moving it back 1 min shortens the time in arrest to match', await text(q, '#total-elapsed-time'));
+    check(await S(q, () => state.roscTimes[0]) === r0 - 60000 && (await text(q, '#total-elapsed-time')).startsWith('00:4'), 'ROSC logged late: moving it back 1 min shortens the time in arrest to match', `${await text(q, '#total-elapsed-time')} r0=${r0} now=${JSON.stringify(await S(q, () => state.roscTimes))}`);
 
     // handover: CPR started N minutes ago
     q = await fresh();
@@ -1521,6 +1524,68 @@ for (const file of FILES) {
 
     q = await fresh();
     check((await text(q, '#metronome-btn')).includes('Metronome: Off'), 'metronome button says whether it is on or off');
+  }
+
+  // --- 1.12 (second committee review, 25 Dec 2026)
+  {
+    // version shown and matches the Android build
+    let q = await fresh();
+    const gradle = (await import('node:fs')).readFileSync(path.join(root, 'android', 'gradle.properties'), 'utf8');
+    const appVersion = await S(q, () => APP_VERSION);
+    check(gradle.includes(`resusVersionName=${appVersion}`), 'APP_VERSION matches resusVersionName in android/gradle.properties', appVersion);
+    check((await text(q, '#footer-version')).includes(appVersion), 'the version is shown in the footer');
+    // logo is bundled, not fetched from GitHub
+    check(await S(q, () => { const i = document.querySelector('header img'); return !!i && i.complete && i.naturalWidth > 0 && !/^https?:/.test(i.getAttribute('src')); }), 'the EM Evidence logo is bundled with the page and shows offline');
+    // About dialog
+    await q.click('[data-action="about"]'); await q.clock.runFor(700);
+    const about = await text(q, '#app-dialog');
+    check(/educational aid/i.test(about) && /privacy/i.test(about) && about.includes(appVersion), 'About shows the purpose, privacy and version', about.slice(0, 300));
+    await q.keyboard.press('Escape');
+    check(await q.isHidden('#app-dialog'), 'Escape closes About');
+    // comma as a decimal point in the child weight
+    await q.click('button[data-mode="PAEDS"]'); await q.clock.runFor(700);
+    await q.fill('#input-weight', '2,5'); await q.locator('#input-weight').blur();
+    check(await S(q, () => state.patientWeight) === 2.5, 'a comma is read as a decimal point (2,5 kg = 2.5 kg)', String(await S(q, () => state.patientWeight)));
+    check(q.errs.length === 0, 'no page errors (1.12 version, About, comma)', q.errs.join(' | '));
+
+    // identifier check on a typed note
+    q = await fresh();
+    await q.click('#start-arrest-btn'); await q.clock.runFor(700); await q.click('#rhythm-pea-btn'); await q.clock.runFor(700);
+    check(await S(q, () => [looksLikeIdentifier('943 476 5919'), looksLikeIdentifier('DOB 12/03/1961'), looksLikeIdentifier('Mrs Smith family here'), looksLikeIdentifier('K 6.9 on gas'), looksLikeIdentifier('1234567890')].join()) === 'true,true,true,false,false', 'identifier check: NHS number (mod 11), date of birth and title + name are caught; clinical text and a non-NHS 10-digit number are not');
+    await q.fill('#custom-intervention-input', 'Mr Jones arrived'); await q.click('#add-intervention-btn'); await q.clock.runFor(700);
+    check(await q.isVisible('#app-dialog') && !(await log(q)).some(m => m.includes('Mr Jones')), 'a note that looks like an identifier asks before it is logged');
+    await dialogChoose(q, 'Change the note'); await q.clock.runFor(700);
+    check(!(await log(q)).some(m => m.includes('Mr Jones')) && await q.inputValue('#custom-intervention-input') === 'Mr Jones arrived', '"Change the note" keeps the text in the box and logs nothing');
+
+    // hypothermia below 30 °C: after 3 shocks the main action is "continue CPR, shock withheld"
+    q = await fresh();
+    await q.click('#start-arrest-btn'); await q.clock.runFor(700);
+    await S(q, () => { state.specialCircs.hypothermia = true; state.hypo = { band: 'severe', temp: 28, t: Date.now() }; updateUI(); });
+    for (let i = 0; i < 3; i++) { await q.click('#rhythm-vf-btn'); await q.clock.runFor(700); await q.click('#deliver-shock-btn'); await q.clock.runFor(121000); }
+    await q.click('#rhythm-vf-btn'); await q.clock.runFor(700);
+    check(await q.isVisible('#shock-withheld-btn'), 'hypothermia < 30 °C after 3 shocks: "continue CPR (shock withheld)" is offered');
+    await q.click('#shock-withheld-btn'); await q.clock.runFor(700);
+    check(await S(q, () => state.shocksDelivered) === 3 && await S(q, () => state.isCprInProgress) && (await log(q)).some(m => m.startsWith('Shock withheld: hypothermia')), 'shock withheld: CPR continues, no 4th shock counted, and it is logged');
+    check(q.errs.length === 0, 'no page errors (identifier, hypothermia)', q.errs.join(' | '));
+
+    // LAST: lidocaine is not offered
+    q = await fresh();
+    await q.click('#start-arrest-btn'); await q.clock.runFor(700);
+    await S(q, () => { state.specialCircs.last = true; updateUI(); });
+    for (let i = 0; i < 3; i++) { await q.click('#rhythm-vf-btn'); await q.clock.runFor(700); await q.click('#deliver-shock-btn'); if (i < 2) await q.clock.runFor(121000); }
+    check(await q.locator('button[data-drug="lidocaine"]:visible').count() === 0 && (await text(q, '#guidance-content')).includes('do not use lidocaine') && !(await text(q, '#guidance-content')).includes('alternative: lidocaine'), 'LAST: lidocaine is not offered as the anti-arrhythmic', await text(q, '#guidance-content'));
+
+    // closed records are removed from storage after 12 hours
+    q = await fresh();
+    await q.click('#start-arrest-btn'); await q.clock.runFor(700); await q.click('#rhythm-pea-btn'); await q.clock.runFor(700);
+    await S(q, () => { state.counts.adrenaline = 1; save(); });
+    await q.click('#reset-app-btn'); await q.clock.runFor(700);
+    if (await q.isVisible('#app-dialog')) { await q.locator('#app-dialog-buttons button').first().click(); await q.clock.runFor(700); }
+    check(await S(q, () => !!localStorage.getItem('resus-assist-archive-v1')), 'New Patient keeps the closed record on the device');
+    await q.clock.fastForward(12 * 3600 * 1000 + 60000);
+    await S(q, () => loadArchive());
+    check(await S(q, () => !localStorage.getItem('resus-assist-archive-v1')), 'after 12 hours the closed record is removed from storage, not just hidden');
+    check(q.errs.length === 0, 'no page errors (LAST, archive)', q.errs.join(' | '));
   }
 
   // --- Mobile: rhythm buttons visible without scrolling

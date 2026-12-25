@@ -4,7 +4,7 @@ Paste these into Play Console, **Grow users → Store presence → Main store li
 so the listing describes the version in the uploaded bundle; update this file and the screenshots whenever a feature
 is added or removed (Google rejects listings that promise more than the app delivers).
 
-Checked against `index.html` on 14 December 2026 (version 1.5: special circumstance pathways).
+Checked against `index.html` on 25 December 2026 (version 1.12: second committee review).
 
 **How the app is presented.** Everywhere (listing, app, privacy notice) it is an aid for trained staff that follows
 the published Resuscitation Council UK 2025 algorithms, not a medical device, and it does not replace training,
@@ -34,28 +34,28 @@ During the attempt:
 • Tap to record shocks, adrenaline, amiodarone and other interventions; each is time-stamped, and any entry made in error can be undone.
 • The reversible causes to work through as a team, and a pathway for each special circumstance (for example hypothermia, pulmonary embolism, traumatic arrest, pregnancy, after cardiac surgery): its actions to tick off, each time-stamped, and the changes it makes to the prompts.
 • Start the clock when the patient arrives already in arrest, and enter cycles, shocks and drugs given before arrival.
-• For children, an optional WETFLAG calculator from age or weight. For newborns, inflation breaths, ventilation and chest compressions steps.
+• For children, an optional WETFLAG reference from age (Resuscitation Council UK paediatric drug chart) or weight. For newborns, inflation breaths, ventilation and chest compressions steps.
 • Post-resuscitation care prompts once circulation returns.
 
 Afterwards:
-• A time-stamped record of the attempt to copy into the notes or print, with a handover notes box.
+• A time-stamped record of the attempt to copy into the notes, share or print, with a handover notes box and a list of what to complete by hand.
 
-Works with no signal: everything is inside the app. The current record is kept only on this phone, is cleared by New Patient, and expires after 12 hours. The screen stays on while the app is open, and the back button asks before closing.
+Works with no signal: everything is inside the app. Records are kept only on this phone: the current record expires after 12 hours, and after New Patient the last three closed records stay on the phone for 12 hours (to finish the notes) and are then removed. The screen stays on while the app is open, and the back button asks before closing.
 
 Important:
-• Resus Assist is an aid for trained healthcare staff. It is not a medical device. It does not replace training, local protocols or clinical judgement, and you remain responsible for every decision and dose.
+• Resus Assist is an educational aid for trained healthcare staff. It is not a medical device. It does not replace training, local protocols or clinical judgement, and you remain responsible for every decision and dose.
 • Do not enter patient names or identifiers; the app does not ask for any.
 • It is independent: Resuscitation Council UK has not produced or endorsed it. Always check against the current guidelines and your hospital's policies.
 
 No accounts, no adverts and no tracking. The app collects no personal data.
 
-Published by West Midlands Evidence Based Emergency Medicine Ltd (EM Evidence).
+Published by EM Evidence.
 ```
 
-Points checked against the code on 29 October 2026: the three protocols, arrest and cycle timers, spoken
+Points checked against the code on 25 December 2026 (first checked 29 October 2026): the three protocols, arrest and cycle timers, spoken
 countdown with the sound switch, metronome, shock energies, drug and intervention buttons with undo, reversible causes
 and special circumstances, "Already in arrest (handover)" with pre-arrival counts, WETFLAG, neonatal steps,
-post-resuscitation care, copy and print of the record, handover notes, 12-hour expiry.
+post-resuscitation care, copy, share and print of the record, handover notes, 12-hour expiry, closed records kept 12 hours after New Patient.
 
 ## Graphics (Play's rules)
 

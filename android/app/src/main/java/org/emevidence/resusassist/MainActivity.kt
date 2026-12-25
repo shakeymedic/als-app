@@ -75,11 +75,15 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (webView.canGoBack()) { webView.goBack(); return }
-                AlertDialog.Builder(this@MainActivity)
-                    .setMessage(R.string.confirm_close)
-                    .setPositiveButton(R.string.close) { _, _ -> finish() }
-                    .setNegativeButton(R.string.stay, null)
-                    .show()
+                // Back first closes whatever is open in the app (a dialog, the record, the More sheet)
+                webView.evaluateJavascript("(window.resusBack ? window.resusBack() : false)") { handled ->
+                    if (handled == "true") return@evaluateJavascript
+                    AlertDialog.Builder(this@MainActivity)
+                        .setMessage(R.string.confirm_close)
+                        .setPositiveButton(R.string.close) { _, _ -> finish() }
+                        .setNegativeButton(R.string.stay, null)
+                        .show()
+                }
             }
         })
 

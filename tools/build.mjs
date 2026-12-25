@@ -65,6 +65,8 @@ fs.writeFileSync(rel('vendor/icons.js'), iconsJs);
 let out = html
   .replace(/<link rel="stylesheet" href="vendor\/([a-z]+)\.css">/g, (_, f) => `<style>\n${fs.readFileSync(rel('vendor', `${f}.css`), 'utf8')}\n</style>`)
   .replace('<script src="vendor/icons.js"></script>', () => `<script>\n${iconsJs}</script>`)
+  // The EM Evidence logo is inlined so the single file needs nothing beside it.
+  .replace('src="icons/emevidence-logo.png"', () => `src="data:image/png;base64,${fs.readFileSync(rel('icons', 'emevidence-logo.png')).toString('base64')}"`)
   // The install-as-app tags point at files beside index.html, which the single file doesn't have.
   .replace(/ *<!-- Install as an app \(PWA\) -->\n(?: *<(?:link|meta) [^>]*>\n)*/, '')
   .replace(/ *<script src="sw-register\.js"><\/script>\n/, '')
