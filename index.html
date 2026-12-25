@@ -538,7 +538,7 @@
         // ---------------------------------------------------------------------------
         // Application state
         // ---------------------------------------------------------------------------
-        const blankCounts = () => ({ adrenaline: 0, amiodarone: 0, lidocaine: 0, fluids: 0, glucose: 0, access: 0, sga: 0, ett: 0, shocks: 0 });
+        const blankCounts = () => ({ adrenaline: 0, 'adrenaline-et': 0, amiodarone: 0, lidocaine: 0, fluids: 0, glucose: 0, access: 0, sga: 0, ett: 0, shocks: 0 });
         const blankDetails = () => ({ location: '', teamLeader: '', collapseTime: '', call2222: '', witnessed: '' });
         const newState = (mode = 'ADULT') => ({
             version: 2,
@@ -660,6 +660,7 @@
                     { id: 'hope', text: 'Base in-hospital prognostication of rewarming on the HOPE score' }
                 ],
                 changes: hypoChanges,
+                endReminder: 'Hypothermia: RCUK 2025 advises rewarming arrested patients with VA-ECMO, and basing in-hospital prognosis of successful rewarming on the HOPE score.',
                 paeds: hypoPaeds },
             { id: 'drowning', name: 'Drowning', group: 'Special causes', src: ['rcuk'],
                 causes: ['Hypoxia'], offers: ['hypothermia'],
@@ -680,6 +681,7 @@
                     { id: 'calcium', text: 'Calcium chloride 10% 10 ml IV', btn: 'Calcium chloride 10% 10 ml', log: 'calcium chloride 10% 10 ml IV given', prompt: true },
                     { id: 'bicarb', text: 'Sodium bicarbonate 50 mmol IV (separate line from the calcium, or flush between)', btn: 'Sodium bicarbonate 50 mmol', log: 'sodium bicarbonate 50 mmol IV given', prompt: true },
                     { id: 'insulin', text: 'Shift potassium into cells: soluble insulin 10 units with glucose 25 g IV', btn: 'Insulin 10 units + glucose 25 g', log: 'soluble insulin 10 units with glucose 25 g IV given' },
+                    { id: 'glucose-inf', text: 'If blood glucose was below 7 mmol/L before treatment: then 10% glucose infusion at 50 ml/h for 5 h', after: 'insulin' },
                     { id: 'dialysis', text: 'Consider dialysis for refractory severe hyperkalaemia' }
                 ],
                 changes: ['Standard rhythm checks, shocks and adrenaline.', 'Consider ECPR per local protocol if the initial resuscitation attempt is unsuccessful.'],
@@ -730,7 +732,7 @@
                 causes: ['Thrombosis (coronary/pulmonary)'],
                 steps: [
                     { id: 'lysis', text: `Give a fibrinolytic drug per local protocol, for example alteplase 50 mg IV bolus (${ERC})`, btn: 'Thrombolysis given', log: 'thrombolysis (fibrinolytic drug) given', prompt: true },
-                    { id: 'echo', text: 'Bedside echocardiography: right ventricular distension, other causes of arrest' },
+                    { id: 'echo', text: 'Bedside echocardiography for other causes of arrest (right ventricular dilation alone does not diagnose PE in cardiac arrest)' },
                     { id: 'embolectomy', text: 'Known PE: consider surgical embolectomy or percutaneous mechanical thrombectomy' },
                     { id: 'ecpr', text: 'Consider ECPR as rescue therapy where it is available' }
                 ],
@@ -791,6 +793,7 @@
                     'Adrenaline: lower dose, 1 mcg/kg or less, instead of 1 mg IV.',
                     'No ROSC at 5 min: double the lipid infusion rate and give up to two further boluses at 5-min intervals.',
                     'Maximum cumulative dose of 20% lipid emulsion 12 ml/kg.',
+                    'Do not use lidocaine as the anti-arrhythmic (AAGBI); the app hides the lidocaine alternative.',
                     'Consider prolonged resuscitation (more than 1 h) and ECPR.'
                 ],
                 endReminder: 'Local anaesthetic toxicity: RCUK 2025 advises considering prolonged resuscitation (more than 1 h) and ECPR.' },
@@ -896,7 +899,7 @@
                     { id: 'teams', text: 'Call the obstetric and neonatal teams', btn: 'Obstetric + neonatal called', log: 'obstetric and neonatal teams called' },
                     { id: 'prepare', text: 'Prepare for resuscitative hysterotomy now' },
                     { id: 'access', text: `IV/IO access above the diaphragm if possible (${ERC})` },
-                    { id: 'hysterotomy', text: 'Resuscitative hysterotomy: as soon as possible after the 2nd CPR cycle if no ROSC', btn: 'Hysterotomy started', log: 'resuscitative hysterotomy started', urgent: s => s.cycleCount >= 3 },
+                    { id: 'hysterotomy', text: 'Above 20 weeks: resuscitative hysterotomy as soon as possible after the 2nd CPR cycle if no ROSC', btn: 'Hysterotomy started', log: 'resuscitative hysterotomy started', urgent: s => s.cycleCount >= 3 },
                     { id: 'delivered', text: 'Baby delivered', btn: 'Baby delivered', log: 'baby delivered', after: 'hysterotomy' },
                     { id: 'causes', text: 'Seek the 4 Ps: pre-eclampsia and eclampsia, puerperal sepsis, placental and uterine complications, peripartum cardiomyopathy' }
                 ],
@@ -1022,6 +1025,8 @@
         // alternative" – RCUK gives no paediatric maximum or second dose, so the adult 100 mg is used as the ceiling and no
         // second paediatric dose is prompted.
         const antiArrCount = () => (state.counts.amiodarone || 0) + (state.counts.lidocaine || 0);
+        // Local anaesthetic toxicity: AAGBI 2010 "Lidocaine should not be used as an anti-arrhythmic therapy"
+        const lidoBarred = () => state.mode === 'ADULT' && !!state.specialCircs.last;
         const paedsLido = wf => Math.min(Math.round(wf.weight), 100);
 
         // Weight-based doses for the paediatric Special Circs cards: "2 units (0.1 units/kg, max 10 units)";
@@ -1057,6 +1062,9 @@
             depth: (w + 6).toFixed(1)
         });
         const neoWeight = () => state.patientWeight || 3.5;
+        // Said beside every newborn dose while the weight is the assumed 3.5 kg, so a preterm baby is not dosed as term
+        const neoAssumed = () => !state.patientWeight || /^assumed/.test(state.weightSource || '');
+        const neoAssumedNote = () => neoAssumed() ? ' – weight ASSUMED 3.5 kg: enter the real weight' : '';
 
         const paedsInfoLines = () => {
             const wf = state.wetflag;
@@ -1423,12 +1431,11 @@
             return null;
         };
 
+        // Latest dose by event time, not log order: a back-timed entry keeps its place in the log
         const lastDrugTime = (key) => {
-            for (let i = state.log.length - 1; i >= 0; i--) {
-                const e = state.log[i];
-                if (e.key === key && !e.voided) return e.t;
-            }
-            return null;
+            let latest = null;
+            state.log.forEach(e => { if (e.key === key && !e.voided && e.t != null && (latest === null || e.t > latest)) latest = e.t; });
+            return latest;
         };
         const lastAdrenalineTime = () => lastDrugTime('adrenaline');
 
@@ -1471,7 +1478,9 @@
             const last = lastAdrenalineTime();
             // Pre-arrival doses have no time: count the repeat interval from arrival
             const preArrival = count > 0 && last === null && !!state.startTime;
-            const since = last ? (now - last) / 1000 : (preArrival ? (now - state.startTime) / 1000 : null);
+            // Arrival = when the record was started, even if an earlier CPR start time was entered
+            const arrival = state.recordStartedAt ?? state.startTime;
+            const since = last ? (now - last) / 1000 : (preArrival ? (now - arrival) / 1000 : null);
             const sc = state.specialCircs;
             const interval = adrenalineInterval();
             const res = { due: false, reason: '', count, since, interval, withheld: false, preArrival };
@@ -1510,7 +1519,7 @@
             }
             if (state.mode === 'PAEDS') return state.wetflag ? `${state.wetflag.adrenaline_mcg} mcg (${state.wetflag.adrenaline_vol} ml 1:10,000)` : '10 mcg/kg (max 1 mg)';
             const d = neoDoses(neoWeight());
-            return `${d.adrenaline_mcg} mcg (${d.adrenaline_vol} ml 1:10,000) – 20 mcg/kg IV`;
+            return `${d.adrenaline_mcg} mcg (${d.adrenaline_vol} ml 1:10,000) – 20 mcg/kg IV${neoAssumedNote()}`;
         };
 
         // ---------------------------------------------------------------------------
@@ -1641,7 +1650,7 @@
             } else {
                 if (adr.withheld) li('text-sky-700 font-bold', state.mode === 'PAEDS'
                     ? 'Hypothermia &lt; 30 °C: single adrenaline dose given – no further doses until &gt; 30 °C'
-                    : 'Hypothermia < 30 °C: withhold adrenaline until > 30 °C');
+                    : 'Hypothermia < 30 °C: withhold adrenaline until the core temperature reaches 30 °C');
                 else if (adr.due && traumaAdult()) li('text-purple-700 font-semibold text-base', `Adrenaline ${adrenalineDoseText()} due (${adr.reason}) – traumatic arrest: reversible causes first${givenBtn('adrenaline', 'bg-purple-600 hover:bg-purple-700')}`);
                 else if (adr.due) li('text-purple-700 font-black text-2xl lg:text-[1.75rem]', `Give adrenaline ${adrenalineDoseText()} <span class="font-semibold text-lg">(${adr.reason}${adrMod() === 'last' ? '; local anaesthetic toxicity: lower dose' : (adrMod() === 'cs' ? '; after cardiac surgery' : '')})</span>${givenBtn('adrenaline', 'bg-purple-600 hover:bg-purple-700')}`);
 
@@ -1658,7 +1667,7 @@
                     const amio2Due = paedsAmio8 ? (now - amioT) / 1000 >= 480 : state.shocksDelivered >= 5;
                     if (paedsNoAmio) {
                         if (state.shocksDelivered >= 3) li('text-sky-700 font-bold', 'Hypothermia &lt; 30 °C: no amiodarone until &gt; 30 °C');
-                    } else if (state.shocksDelivered >= 3 && antiArrCount() === 0) li('text-orange-700 font-black text-2xl lg:text-[1.75rem]', `Give amiodarone ${state.mode === 'ADULT' ? '300 mg' : paedsAmio}${hypoSev ? ' <span class="font-semibold text-lg">(loading dose; no further doses until &gt; 30 °C)</span>' : ''}${givenBtn('amiodarone', 'bg-orange-700 hover:bg-orange-800')}<span class="block font-normal text-xs text-slate-500">(alternative: lidocaine ${state.mode === 'ADULT' ? '100 mg' : (state.wetflag ? `${paedsLido(state.wetflag)} mg` : '1 mg/kg')} by local decision)</span>`);
+                    } else if (state.shocksDelivered >= 3 && antiArrCount() === 0) li('text-orange-700 font-black text-2xl lg:text-[1.75rem]', `Give amiodarone ${state.mode === 'ADULT' ? '300 mg' : paedsAmio}${hypoSev ? ' <span class="font-semibold text-lg">(loading dose; no further doses until &gt; 30 °C)</span>' : ''}${givenBtn('amiodarone', 'bg-orange-700 hover:bg-orange-800')}<span class="block font-normal text-xs text-slate-500">${lidoBarred() ? '(local anaesthetic toxicity: do not use lidocaine)' : `(alternative: lidocaine ${state.mode === 'ADULT' ? '100 mg' : (state.wetflag ? `${paedsLido(state.wetflag)} mg` : '1 mg/kg')} by local decision)`}</span>`);
                     else if (!hypoSev && state.mode === 'ADULT' && amio2Due && antiArrCount() === 1 && state.counts.lidocaine === 1) li('text-orange-700 font-black text-2xl lg:text-[1.75rem]', `Give lidocaine 50 mg <span class="font-semibold text-lg">(2nd dose)</span>${givenBtn('lidocaine', 'bg-orange-700 hover:bg-orange-800')}`);
                     else if (!hypoSev && amio2Due && state.counts.amiodarone === 1 && antiArrCount() === 1) li('text-orange-700 font-black text-2xl lg:text-[1.75rem]', `Give amiodarone ${state.mode === 'ADULT' ? '150 mg' : (state.wetflag ? `${paedsAmio2(state.wetflag)} mg` : '5 mg/kg (max 150 mg)') + ' (2nd dose)'}${paedsAmio8 ? ' <span class="font-semibold text-lg">(hypothermia 30–35 °C: 8 min after 1st dose)</span>' : ''}${givenBtn('amiodarone', 'bg-orange-700 hover:bg-orange-800')}`);
                 }
@@ -1689,13 +1698,14 @@
                 if (!hasAdvancedAirway()) li('this-cycle text-slate-700 text-base font-semibold', 'Airway: supraglottic airway or tracheal tube, with waveform capnography');
                 let next = '';
                 const paeds = state.mode === 'PAEDS', wf = state.wetflag;
-                if (state.currentRhythm === 'SHOCKABLE' && !hypoBand() && !adr.withheld) {
+                // Hidden below 30 °C (shocks and drugs are withheld); 30–35 °C keeps the 3rd-shock preview
+                if (state.currentRhythm === 'SHOCKABLE' && !hypoSevere() && !adr.withheld) {
                     if (state.shocksDelivered === 2) {
                         const parts = [];
                         if (adr.count === 0) parts.push(`adrenaline ${adrenalineDoseText()}`);
                         if (antiArrCount() === 0) parts.push(`amiodarone ${paeds ? (wf ? `${wf.amiodarone} mg` : '5 mg/kg') : '300 mg'}`);
                         if (parts.length) next = `After the next shock (3rd): ${parts.join(' and ')}`;
-                    } else if (state.shocksDelivered === 4 && state.counts.amiodarone === 1 && antiArrCount() === 1) {
+                    } else if (state.shocksDelivered === 4 && state.counts.amiodarone === 1 && antiArrCount() === 1 && !(paeds && hypoModerate())) {
                         next = `After the next shock (5th): amiodarone ${paeds ? (wf ? `${paedsAmio2(wf)} mg` : '5 mg/kg (max 150 mg)') : '150 mg'}`;
                     }
                 }
@@ -1770,8 +1780,8 @@
                 <div id="weight-change" class="font-sans text-sm ${tone} bg-white border rounded-lg px-2 py-2 mb-1">
                     <p class="font-semibold mb-1">${neo ? 'Correct the weight.' : 'Correct the weight, or add the age (for the tube size).'} Doses already given stay as logged.</p>
                     <div class="flex flex-wrap gap-2 justify-center">
-                        <input type="number" id="weight-change-input" placeholder="Weight (kg)" step="0.1" ${neo ? 'min="0.3" max="7"' : 'min="0.5" max="150"'} class="p-2 border rounded w-28 text-center text-slate-900">
-                        ${neo ? '' : '<input type="number" id="weight-change-age" placeholder="or age (yr)" step="0.5" min="0" max="18" class="p-2 border rounded w-24 text-center text-slate-900" title="Age gives the tube size, and a weight estimate if no weight is entered">'}
+                        <input type="text" inputmode="decimal" autocomplete="off" id="weight-change-input" placeholder="Weight (kg)" step="0.1" ${neo ? 'min="0.3" max="7"' : 'min="0.5" max="150"'} class="p-2 border rounded w-28 text-center text-slate-900">
+                        ${neo ? '' : '<input type="text" inputmode="decimal" autocomplete="off" id="weight-change-age" placeholder="or age (yr)" step="0.5" min="0" max="18" class="p-2 border rounded w-24 text-center text-slate-900" title="Age gives the tube size, and a weight estimate if no weight is entered">'}
                         <button type="button" id="weight-change-set" class="${btn} text-white font-bold py-2 px-3 rounded shadow">Set</button>
                         <button type="button" id="weight-change-cancel" class="bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold py-2 px-3 rounded shadow">Cancel</button>
                     </div>
@@ -1845,8 +1855,8 @@
                 else if (adrMod() === 'cs') html += drugBtn('adrenaline', 'Adrenaline 0.05–0.1 mg (reduced dose)', 'bg-purple-600 hover:bg-purple-700', 'Adrenaline 0.05–0.1mg', '(cardiac surgery)');
                 else html += drugBtn('adrenaline', 'Adrenaline 1 mg', 'bg-purple-600 hover:bg-purple-700', 'Adrenaline 1mg', '');
                 html += drugBtn('amiodarone', `Amiodarone ${amioNext}`, 'bg-orange-700 hover:bg-orange-800', 'Amiodarone', `next: ${amioNext}`);
-                const lidoNext = antiArrCount() === 0 ? '100 mg' : '50 mg';
-                if (state.currentRhythm === 'SHOCKABLE' && antiArrCount() < 2) html += `<button data-drug="lidocaine" data-drug-name="${esc(`Lidocaine ${lidoNext} (alternative to amiodarone)`)}" class="relative col-span-2 w-full text-slate-500 hover:text-slate-700 font-normal underline text-xs py-1 px-7 min-h-[44px] lg:min-h-0">Alternative: lidocaine ${lidoNext} given instead of amiodarone ${accessBadge(state.counts.lidocaine || 0)}</button>`;
+                const lidoNext = (state.counts.lidocaine || 0) === 0 ? '100 mg' : '50 mg';
+                if (state.currentRhythm === 'SHOCKABLE' && !lidoBarred() && (state.counts.amiodarone || 0) === 0 && (state.counts.lidocaine || 0) < 2) html += `<button data-drug="lidocaine" data-drug-name="${esc(`Lidocaine ${lidoNext} (alternative to amiodarone)`)}" class="relative col-span-2 w-full text-slate-500 hover:text-slate-700 font-normal underline text-xs py-1 px-7 min-h-[44px] lg:min-h-0">Alternative: lidocaine ${lidoNext} given instead of amiodarone ${accessBadge(state.counts.lidocaine || 0)}</button>`;
                 html += drugBtn('fluids', 'Fluid 500 ml', 'bg-blue-600 hover:bg-blue-700', 'Fluid 500ml', '', true);
             } else if (state.mode === 'PAEDS' && state.wetflag) {
                 const wf = state.wetflag;
@@ -1862,13 +1872,14 @@
                     <div class="col-span-2 text-center text-sm text-teal-800 bg-teal-50 border border-teal-200 rounded-lg p-3">
                         <p class="font-semibold mb-2">Enter weight for weight-based drug doses</p>
                         <div class="flex space-x-2 justify-center">
-                            <input type="number" id="paeds-drug-weight" placeholder="Weight (kg)" step="0.1" min="0.5" max="150" class="p-2 border rounded w-28 text-center text-slate-900">
+                            <input type="text" inputmode="decimal" autocomplete="off" id="paeds-drug-weight" placeholder="Weight (kg)" step="0.1" min="0.5" max="150" class="p-2 border rounded w-28 text-center text-slate-900">
                             <button type="button" id="paeds-weight-set" class="bg-teal-700 hover:bg-teal-800 text-white font-bold py-2 px-3 rounded shadow">Set</button>
                         </div>
                     </div>`;
             } else if (state.mode === 'NEO') {
                 const d = neoDoses(neoWeight());
-                html += drugBtn('adrenaline', `Adrenaline ${d.adrenaline_mcg} mcg IV (${d.adrenaline_vol} ml 1:10,000)`, 'bg-purple-600 hover:bg-purple-700', `Adrenaline ${d.adrenaline_mcg}mcg`, `(${d.adrenaline_vol}ml of 1:10,000, 20mcg/kg)`);
+                html += drugBtn('adrenaline', `Adrenaline ${d.adrenaline_mcg} mcg IV (${d.adrenaline_vol} ml 1:10,000)`, 'bg-purple-600 hover:bg-purple-700', `Adrenaline ${d.adrenaline_mcg}mcg`, `(${d.adrenaline_vol}ml of 1:10,000, 20mcg/kg${neoAssumed() ? ', assumed 3.5kg' : ''})`);
+                html += drugBtn('adrenaline-et', `Adrenaline ${Math.round(neoWeight() * 100)} mcg tracheal (${(neoWeight()).toFixed(2)} ml 1:10,000, 100 mcg/kg)`, 'bg-purple-800 hover:bg-purple-900', `Adrenaline tracheal`, `(${Math.round(neoWeight() * 100)}mcg, 100mcg/kg${neoAssumed() ? ', assumed 3.5kg' : ''})`);
                 html += drugBtn('fluids', `Volume ${d.fluids} ml (10 ml/kg)`, 'bg-blue-600 hover:bg-blue-700', `Volume ${d.fluids}ml`, '(10ml/kg)');
                 html += drugBtn('glucose', `Glucose 10% ${d.glucose} ml (2 ml/kg)`, 'bg-yellow-700 hover:bg-yellow-800', `Glucose ${d.glucose}ml`, '(10%, 2ml/kg, if low)', true);
             }
@@ -1947,8 +1958,8 @@
                             <div class="bg-teal-50 p-3 lg:p-4 rounded-lg mb-3 lg:mb-6 text-left border border-teal-200">
                                 <h3 class="font-bold text-teal-700 mb-2">WETFLAG Calculator <span class="font-normal text-xs text-teal-600">(optional – can also be set during the arrest)</span></h3>
                                 <div class="flex space-x-2 mb-2">
-                                    <input type="number" id="input-age" placeholder="Age (years)" step="0.1" min="0" max="18" value="${state.patientAge ?? ''}" class="p-2 border rounded w-1/3">
-                                    <input type="number" id="input-weight" placeholder="Weight (kg)" step="0.1" min="0.5" max="150" value="${state.patientWeight || ''}" class="p-2 border rounded w-1/3">
+                                    <input type="text" inputmode="decimal" autocomplete="off" id="input-age" placeholder="Age (years)" step="0.1" min="0" max="18" value="${state.patientAge ?? ''}" class="p-2 border rounded w-1/3">
+                                    <input type="text" inputmode="decimal" autocomplete="off" id="input-weight" placeholder="Weight (kg)" step="0.1" min="0.5" max="150" value="${state.patientWeight || ''}" class="p-2 border rounded w-1/3">
                                     <button data-action="calc-age" class="bg-teal-700 hover:bg-teal-800 text-white font-bold py-2 px-4 rounded w-1/3 shadow">Calculate</button>
                                 </div>
                                 <p class="text-xs text-teal-700">Age estimates weight (APLS, validated to 12 years). Under 1 year: use decimals (0.5 = 6 months). Actual weight overrides the estimate. RCUK 2025: parent-reported weight first, then a length tape; ideal body weight if high BMI.</p>
@@ -1958,7 +1969,7 @@
                             ${mode === 'NEO' ? `
                             <div class="bg-pink-50 p-3 lg:p-4 rounded-lg mb-3 lg:mb-6 text-left border border-pink-200">
                                 <h3 class="font-bold text-pink-700 mb-2">Neonatal Weight <span class="font-normal text-xs text-pink-600">(optional)</span></h3>
-                                <input type="number" id="input-neo-weight" placeholder="Weight (kg) – default 3.5" step="0.1" min="0.3" max="7" value="${state.patientWeight || ''}" class="p-2 border rounded w-full">
+                                <input type="text" inputmode="decimal" autocomplete="off" id="input-neo-weight" placeholder="Weight (kg) – default 3.5" step="0.1" min="0.3" max="7" value="${state.patientWeight || ''}" class="p-2 border rounded w-full">
                                 <p class="text-xs text-pink-600 mt-2">If left blank, 3.5 kg (term baby) is assumed and recorded as assumed.</p>
                                 ${neoResultsHtml()}
                             </div>` : ''}
@@ -2023,7 +2034,8 @@
                             </button>` : ''}
                             ${state.neoChestNotMoving ? '<details class="bg-pink-50 rounded-lg px-4 py-1"><summary class="cursor-pointer font-semibold text-slate-700 py-2.5">Inflation breath settings (tap to show)</summary>' : ''}
                             <ul class="list-disc list-inside text-slate-700 space-y-2 bg-pink-50 p-4 rounded-lg">
-                                <li>Dry, stimulate, keep warm; assess tone, breathing, heart rate</li>
+                                <li>Needs resuscitation and cord intact: clamp the cord within 30 s</li>
+                                <li>Dry, stimulate, keep warm (&lt; 32 weeks: plastic bag or wrap without drying, hat, radiant heat); assess tone, breathing, heart rate</li>
                                 <li>Open airway: neutral head position</li>
                                 <li><strong>5 inflation breaths</strong>: 2–3 s each, 30 cmH₂O (25 cmH₂O if &lt; 32 weeks)</li>
                                 <li>PEEP 6 cmH₂O if possible; SpO₂ ± ECG monitoring</li>
@@ -2111,10 +2123,15 @@
                         <div id="shock-screen" class="text-center h-full flex flex-col justify-start pt-4">
                             <h2 class="text-3xl font-bold text-red-500 mb-2">Shockable Rhythm</h2>
                             <div class="shock-energy">${energyHtml}</div>
-                            ${hypoWarn ? '<p class="mb-4 p-3 bg-sky-50 border-4 border-sky-400 rounded-xl text-sky-900 text-xl font-bold">Hypothermia &lt; 30 °C: 3 shocks already given – delay further shocks until &gt; 30 °C</p>' : ''}
-                            <button id="deliver-shock-btn" data-action="shock" class="w-full bg-red-600 hover:bg-red-700 text-white font-black py-8 px-4 rounded-xl text-2xl shadow-xl flex items-center justify-center animate-pulse">
-                                <i data-lucide="zap" class="w-8 h-8 mr-2"></i> Shock ${state.counts.shocks + 1} given – restart CPR
+                            ${hypoWarn ? `<p class="mb-4 p-3 bg-sky-50 border-4 border-sky-400 rounded-xl text-sky-900 text-xl font-bold">Hypothermia &lt; 30 °C: 3 shocks already given – delay further shocks until &gt; 30 °C</p>
+                            <button id="shock-withheld-btn" data-action="shock-withheld" class="w-full bg-sky-700 hover:bg-sky-800 text-white font-black py-8 px-4 rounded-xl text-2xl shadow-xl flex items-center justify-center">
+                                VF/pVT persists – continue CPR (shock withheld)
                             </button>
+                            <button id="deliver-shock-btn" data-action="shock" class="mt-4 w-full bg-white border-2 border-red-600 text-red-700 hover:bg-red-50 font-bold py-3 px-4 rounded-xl text-lg min-h-[44px] flex items-center justify-center">
+                                <i data-lucide="zap" class="w-5 h-5 mr-2"></i> Shock ${state.counts.shocks + 1} given anyway – restart CPR
+                            </button>` : `<button id="deliver-shock-btn" data-action="shock" class="w-full bg-red-600 hover:bg-red-700 text-white font-black py-8 px-4 rounded-xl text-2xl shadow-xl flex items-center justify-center animate-pulse">
+                                <i data-lucide="zap" class="w-8 h-8 mr-2"></i> Shock ${state.counts.shocks + 1} given – restart CPR
+                            </button>`}
                             ${stackEligible() ? `<p id="stack-note" class="mt-3 p-2 bg-amber-50 border-2 border-amber-400 rounded-lg text-amber-900 text-base font-semibold">${esc(stackedCirc().name)}: up to 3 consecutive shocks for initial VF/pVT. After this shock the app asks whether to shock again before CPR.</p>` : ''}
                             ${state.counts.shocks === 0 ? `<p id="pad-note" class="text-base text-slate-600 mt-4 max-w-lg mx-auto">${esc(padText())}</p>` : ''}
                             <button data-action="shock-back" class="mt-4 px-4 min-h-[44px] lg:min-h-0 text-sm text-slate-500 hover:text-slate-700 underline">Not shocked – back to rhythm check</button>
@@ -2200,8 +2217,8 @@
                             <h3 class="font-bold text-lg text-slate-700 border-b border-green-200 pb-1">Immediate Post-Resuscitation Care (ABCDE)</h3>
                             <div class="grid lg:grid-cols-2 gap-x-6 gap-y-3">
                             <details class="rosc-sec" ${wideOpen()}><summary class="font-semibold text-slate-700 cursor-pointer py-2.5 lg:py-0">A - Airway</summary><ul class="list-disc list-inside text-sm text-slate-600 ml-2"><li>Maintain patent airway.</li><li>Intubate if unconscious (avoid hyperventilation).</li></ul></details>
-                            <details class="rosc-sec" ${wideOpen()}><summary class="font-semibold text-slate-700 cursor-pointer py-2.5 lg:py-0">B - Breathing</summary><ul class="list-disc list-inside text-sm text-slate-600 ml-2"><li>Aim SpO<sub>2</sub> 94-98%.</li><li>Aim normal PaCO<sub>2</sub> (4.7-6.0 kPa).</li><li>Protective lung ventilation strategy.</li></ul></details>
-                            <details class="rosc-sec" ${wideOpen()}><summary class="font-semibold text-slate-700 cursor-pointer py-2.5 lg:py-0">C - Circulation</summary><ul class="list-disc list-inside text-sm text-slate-600 ml-2"><li>12-lead ECG: Urgent PCI for STEMI?</li><li>Aim SBP &gt; 100 mmHg or MAP &gt; 60-65 mmHg.</li><li>Fluid bolus / Vasopressors (Noradrenaline).</li></ul></details>
+                            <details class="rosc-sec" ${wideOpen()}><summary class="font-semibold text-slate-700 cursor-pointer py-2.5 lg:py-0">B - Breathing</summary><ul class="list-disc list-inside text-sm text-slate-600 ml-2"><li>100% (or maximum) oxygen until SpO<sub>2</sub> can be measured reliably, then aim SpO<sub>2</sub> 94-98%.</li><li>Aim normal PaCO<sub>2</sub> (4.7-6.0 kPa).</li><li>Protective lung ventilation strategy.</li></ul></details>
+                            <details class="rosc-sec" ${wideOpen()}><summary class="font-semibold text-slate-700 cursor-pointer py-2.5 lg:py-0">C - Circulation</summary><ul class="list-disc list-inside text-sm text-slate-600 ml-2"><li>12-lead ECG: immediate coronary angiography for ST elevation or other high suspicion of coronary occlusion.</li><li>No cause found: head-to-pelvis CT (including CT pulmonary angiography).</li><li>Aim SBP &gt; 100 mmHg or MAP &gt; 60-65 mmHg.</li><li>Fluid bolus / Vasopressors (Noradrenaline).</li></ul></details>
                             <details class="rosc-sec" ${wideOpen()}><summary class="font-semibold text-slate-700 cursor-pointer py-2.5 lg:py-0">D - Disability</summary><ul class="list-disc list-inside text-sm text-slate-600 ml-2"><li>Maintain normoglycaemia (standard glucose protocol).</li><li>Treat Seizures.</li><li>Sedation for shivering/agitation.</li></ul></details>
                             <details class="rosc-sec" ${wideOpen()}><summary class="font-semibold text-slate-700 cursor-pointer py-2.5 lg:py-0">E - Exposure / Temperature</summary><ul class="list-disc list-inside text-sm text-slate-600 ml-2"><li>If comatose: actively prevent fever, temperature &le; 37.5&deg;C.</li><li>Prevent fever for at least 72 h (RCUK algorithm, March 2026; guideline text says 36&ndash;72 h).</li></ul></details>
                             </div>
@@ -2297,8 +2314,22 @@
             const prev = e.corrSeq != null ? state.log.find(x => x.seq === e.corrSeq) : null;
             if (prev) { prev.message = msg; renderLog(); save(); }
             else { addLog(msg, { type: 'correction' }); e.corrSeq = state.seq; save(); }
+            if (e.key === 'adrenaline') recheckAdrenalineWarnings();
             tick();
             return true;
+        };
+        // After a dose time is corrected, re-check each "given too soon" line against the doses in time order
+        const recheckAdrenalineWarnings = () => {
+            const doses = byTime(state.log.filter(x => x.key === 'adrenaline' && !x.voided && x.type === 'drug'));
+            const interval = adrenalineInterval();
+            doses.forEach((d, i) => {
+                const w = state.log.find(x => x.warnFor === d.seq && !x.voided && /^⚠ Adrenaline given /.test(x.message));
+                if (!w) return;
+                const gap = i > 0 ? Math.floor((d.t - doses[i - 1].t) / 1000) : Infinity;
+                const base = w.message.replace(/ \(no longer applies.*\)$/, '');
+                w.message = gap >= interval ? `${base} (no longer applies: dose times corrected)` : base;
+            });
+            renderLog(); save();
         };
         const askBackTime = async (seq) => {
             const e = state.log.find(x => String(x.seq) === String(seq));
@@ -2663,8 +2694,8 @@
         const readStartInputs = () => {
             if (state.mode !== 'PAEDS' || state.startTime) return;
             const wIn = $('input-weight'), aIn = $('input-age');
-            if (wIn && wIn.value.trim() !== '' && parseFloat(wIn.value) !== state.patientWeight) updatePaedsCalc(wIn.value, 'weight');
-            if (aIn && aIn.value.trim() !== '' && parseFloat(aIn.value) !== state.patientAge) updatePaedsCalc(aIn.value, 'age');
+            if (wIn && wIn.value.trim() !== '' && numIn(wIn.value) !== state.patientWeight) updatePaedsCalc(wIn.value, 'weight');
+            if (aIn && aIn.value.trim() !== '' && numIn(aIn.value) !== state.patientAge) updatePaedsCalc(aIn.value, 'age');
         };
 
         const handleStartArrest = () => {
@@ -2847,6 +2878,18 @@
                 ? ` (refractory VF/pVT, from the 5th shock: stepwise up to ${state.wetflag ? `${paedsEnergyMax(state.wetflag)} J / ` : ''}8 J/kg, max 360 J)`
                 : (state.wetflag ? ` (${state.wetflag.energyText})` : ' (4 J/kg)');
             addLog(`Shock ${state.counts.shocks} delivered${energy}${state.counts.shocks !== state.shocksDelivered ? ` – shock ${state.shocksDelivered} for adrenaline and amiodarone timing (stacked shocks count as one)` : ''}`, { type: 'shock' });
+            // Each recorded energy must have been chosen for that shock: never carried over silently
+            state.shockEnergy = null;
+            handleStartCpr();
+            endUndo(u);
+        };
+
+        // Hypothermia < 30 °C after 3 shocks (RCUK 2025: "delay further shocks until the core temperature is > 30°C"):
+        // the rhythm is still VF/pVT, so CPR continues without a shock being logged
+        const handleShockWithheld = () => {
+            if (state.currentStep !== 'SHOCKABLE' || !(hypoSevere() && state.shocksDelivered >= 3)) return;
+            const u = beginUndo('shock withheld');
+            addLog('Shock withheld: hypothermia < 30 °C, 3 shocks already given – CPR continued');
             handleStartCpr();
             endUndo(u);
         };
@@ -2860,6 +2903,8 @@
             setCycle();
             if (state.mode === 'NEO') {
                 if (neoPhase === 'CPR') state.neoCprCycles++;
+                // Heart rate recovered: a later fall below 60 needs 30 s of compressions again before adrenaline
+                else state.neoCprCycles = 0;
                 addLog(neoPhase === 'CPR' ? `Chest compressions 3:1 (30 s cycle ${state.cycleCount})` : `Ventilation breaths (30 s cycle ${state.cycleCount})`);
             } else {
                 addLog(`CPR cycle ${state.cycleCount} started`);
@@ -2995,8 +3040,8 @@
         // because Start is being pressed: the redraw moved the button from under the finger and the press was lost.
         // A value that cannot be used: said in a message, and written under the box until it is changed
         let lastInput = null;
-        document.addEventListener('focusin', (e) => { if (e.target.matches('input[type="number"]')) lastInput = e.target; });
-        document.addEventListener('input', (e) => { if (e.target.matches('input[type="number"]')) { e.target.classList.remove('field-bad'); const m = e.target.parentElement.parentElement.querySelector('.field-error'); if (m) m.remove(); } });
+        document.addEventListener('focusin', (e) => { if (e.target.matches('input[type="number"], input[inputmode="decimal"]')) lastInput = e.target; });
+        document.addEventListener('input', (e) => { if (e.target.matches('input[type="number"], input[inputmode="decimal"]')) { e.target.classList.remove('field-bad'); const m = e.target.parentElement.parentElement.querySelector('.field-error'); if (m) m.remove(); } });
         const invalid = (msg, id = null) => {
             showToast(msg);
             const el = (id && $(id)) || lastInput;
@@ -3007,15 +3052,18 @@
             if (!m) { m = document.createElement('p'); m.className = 'field-error text-sm font-bold text-red-700 mt-1'; m.setAttribute('role', 'alert'); host.appendChild(m); }
             m.textContent = msg;
         };
+        // Numbers typed in the weight, age and temperature boxes: a comma is read as a decimal point ("2,5" = 2.5),
+        // and anything else that is not a plain number is refused rather than half-read
+        const numIn = (v) => { const t = String(v ?? '').trim().replace(',', '.'); return /^\d*\.?\d+$/.test(t) ? parseFloat(t) : NaN; };
         window.updatePaedsCalc = (val, type, quiet = false) => {
             const before = state.patientWeight, beforeSource = state.weightSource;
             if (type === 'age') {
-                const a = Math.round(parseFloat(val) * 100) / 100; // nearest hundredth of a year
+                const a = Math.round(numIn(val) * 100) / 100; // nearest hundredth of a year
                 if (isNaN(a) || a < 0 || a > 18) { invalid('Enter an age between 0 and 18 years'); return; }
                 state.patientAge = a;
                 const wIn = $('input-weight');
                 // An actual weight that has been typed in stays: the age is then only used for the tube size
-                const typed = wIn ? parseFloat(wIn.value) : NaN;
+                const typed = wIn ? numIn(wIn.value) : NaN;
                 if (state.weightSource === 'entered' && state.patientWeight && (wIn ? Math.abs(typed - state.patientWeight) < 0.06 : true)) {
                     showToast(`Using the entered weight (${state.patientWeight} kg). Age used for the tube size only.`);
                 } else {
@@ -3025,7 +3073,7 @@
                     if (wIn) wIn.value = state.patientWeight;
                 }
             } else {
-                const w = parseFloat(val);
+                const w = numIn(val);
                 if (String(val).trim() === '' && !state.startTime) {
                     // Weight box emptied on the start screen: go back to the age estimate, or to no weight at all
                     if (state.patientAge === null) {
@@ -3048,6 +3096,11 @@
             weightChangeLog(before, beforeSource);
             weightEditOpen = false;
             if (quiet) return;
+            // A typed weight far from the age estimate is often a slip (a missed decimal point, or age typed as weight)
+            if (state.weightSource === 'entered' && state.patientAge !== null && state.patientWeight) {
+                const est = estimateWeightFromAge(state.patientAge);
+                if (state.patientWeight > est * 2 || state.patientWeight < est / 2) showToast(`Check the weight: ${state.patientWeight} kg is unusual for ${state.patientAge} years (about ${Math.round(est)} kg expected). Doses use ${state.patientWeight} kg.`);
+            }
             const res = $('wetflag-results');
             if (res) res.outerHTML = wetflagResultsHtml();
             renderInterventionButtons();
@@ -3059,7 +3112,7 @@
 
         // Newborn weight corrected during the resuscitation (it starts on an assumed 3.5 kg if none was entered)
         const correctNeoWeight = (val) => {
-            const w = parseFloat(val);
+            const w = numIn(val);
             if (isNaN(w) || w < 0.3 || w > 7) { invalid('Enter a neonatal weight between 0.3 and 7 kg'); return; }
             const before = state.patientWeight, beforeSource = state.weightSource;
             state.patientWeight = +w.toFixed(2);
@@ -3073,7 +3126,7 @@
         };
 
         window.updateNeoWeight = (val, quiet = false) => {
-            const w = parseFloat(val);
+            const w = numIn(val);
             if (val === '' || isNaN(w)) { state.patientWeight = 0; state.weightSource = null; }
             else if (w < 0.3 || w > 7) { invalid('Enter a neonatal weight between 0.3 and 7 kg'); return; }
             else { state.patientWeight = +w.toFixed(2); state.weightSource = 'entered'; }
@@ -3130,7 +3183,7 @@
             const section = (title, inner) => `<div class="border-t border-slate-200 pt-3"><h3 class="font-bold text-slate-700 mb-2">${title}</h3>${inner}</div>`;
             const row = e => `<tr class="${e.voided ? 'line-through text-slate-400' : ''}"><td class="pr-3 font-mono whitespace-nowrap align-top">${formatClock(e.t)}</td><td class="pr-3 font-mono whitespace-nowrap align-top text-slate-500">${tPlus(e.t)}</td><td>${esc(e.message ?? e.label)}${e.loggedAt != null ? ` <span class="text-xs text-slate-500">(time corrected; logged ${formatClock(e.loggedAt)})</span>` : ''}${e.voided ? ' <span class="text-red-500 text-xs">(entered in error)</span>' : ''}</td></tr>`;
 
-            const totals = [['Adrenaline', 'adrenaline'], ['Amiodarone', 'amiodarone'], ['Lidocaine', 'lidocaine'], ['Fluid', 'fluids'], ['Glucose', 'glucose'], ['IV/IO access', 'access'], ['SGA', 'sga'], ['ETT', 'ett']]
+            const totals = [['Adrenaline', 'adrenaline'], ['Adrenaline (tracheal)', 'adrenaline-et'], ['Amiodarone', 'amiodarone'], ['Lidocaine', 'lidocaine'], ['Fluid', 'fluids'], ['Glucose', 'glucose'], ['IV/IO access', 'access'], ['SGA', 'sga'], ['ETT', 'ett']]
                 .filter(([, k]) => state.counts[k] > 0).map(([l, k]) => `${l} ×${state.counts[k]}`).join(' · ');
 
             const fields = DETAIL_FIELDS.map(([key, label, type]) => {
@@ -3315,6 +3368,9 @@
             pathOffer = null;
             adrCuedFor = -1;
             overdueSlot = 0;
+            // A stored record is a real record: reopening it always leaves practice mode, so it is saved again
+            // and can never be lost by "End practice"
+            if (practice) { practice = false; showToast('Practice mode off: this is a saved patient record'); }
             const { savedAt, ...rest } = s;
             state = { ...newState(s.mode), ...rest, counts: { ...blankCounts(), ...s.counts }, details: { ...blankDetails(), ...(s.details || {}) } };
             // Records saved before the pathways: the two hypothermia cards become the one temperature-driven pathway
@@ -3438,11 +3494,12 @@
                 case 'rhythm': handleRhythmChoice(b.dataset.rhythm); break;
                 case 'energy': {
                     const j = parseInt(b.dataset.energy, 10);
-                    state.shockEnergy = state.shockEnergy === j ? null : j;
+                    state.shockEnergy = j;
                     renderGuidance(); save();
                     break;
                 }
                 case 'shock': handleDeliverShock(); break;
+                case 'shock-withheld': handleShockWithheld(); break;
                 case 'shock-back': state.currentStep = 'ASSESS_RHYTHM'; addLog('Shock not delivered – back to rhythm check'); updateUI(); break;
                 case 'neo-inflation':
                     addLog(state.neoChestNotMoving ? 'Inflation breaths repeated' : '5 inflation breaths given');
@@ -3510,9 +3567,12 @@
                 case 'open-archived': {
                     const list = loadArchive(), rec = list.find(x => String(x.startTime) === b.dataset.start);
                     if (!rec || state.startTime) break;
-                    saveArchive([...(pendingRestore ? [pendingRestore] : []), ...list.filter(x => x !== rec)]);
+                    const keep = pendingRestore;
                     pendingRestore = rec;
                     restoreSaved(false);
+                    save();
+                    // Only take it out of the archive once it is stored as the current record
+                    saveArchive([...(keep ? [keep] : []), ...list.filter(x => x !== rec)]);
                     break;
                 }
                 case 'delete-archived':
@@ -3602,6 +3662,15 @@
             } else if (prev) {
                 const gap = Math.floor((Date.now() - prev) / 1000);
                 if (gap < interval) { early = true; warn = `⚠ Adrenaline given ${formatTime(gap)} after previous dose (recommended interval ${INTERVAL_TEXT[interval]})`; }
+            }
+            // Anti-arrhythmic doses beyond what RCUK 2025 advises are logged as given, with the reason said out loud
+            if (!warn && state.mode !== 'NEO') {
+                const amio = state.counts.amiodarone || 0, lido = state.counts.lidocaine || 0;
+                if (drug === 'lidocaine' && lidoBarred()) warn = '⚠ Local anaesthetic toxicity: lidocaine should not be used as an anti-arrhythmic (AAGBI)';
+                else if (drug === 'amiodarone' && state.mode === 'PAEDS' && hypoSevere()) warn = '⚠ Hypothermia < 30 °C: RCUK PLS advises no amiodarone until > 30 °C';
+                else if (drug === 'amiodarone' && state.mode === 'ADULT' && hypoSevere() && amio > 1) warn = '⚠ Hypothermia < 30 °C: RCUK advises one loading dose of amiodarone, further doses delayed until > 30 °C';
+                else if ((drug === 'amiodarone' || drug === 'lidocaine') && amio + lido > 2) warn = `⚠ ${drug === 'amiodarone' ? 'Amiodarone' : 'Lidocaine'}: dose ${amio + lido} of an anti-arrhythmic – RCUK advises two doses at most (after the 3rd and 5th shocks)`;
+                else if (drug === 'lidocaine' && amio > 0) warn = '⚠ Lidocaine given after amiodarone – RCUK gives lidocaine as an alternative to amiodarone, not in addition';
             }
             if (warn) addLog(warn, { warnFor: seq });
             const short = drugName.split(' (')[0];
@@ -3945,7 +4014,7 @@
         const hypoBandFor = t => t < 30 ? 'severe' : (t < 35 ? 'moderate' : 'normal');
         const HYPO_RULE = { severe: 'below 30 °C rules apply', moderate: '30–35 °C rules apply', normal: '35 °C or above: standard drug and shock protocols' };
         window.setCircTemp = (cid, val) => {
-            const t = parseFloat(val);
+            const t = numIn(val);
             if (isNaN(t) || t < 10 || t > 45) { showToast('Enter a core temperature between 10 and 45 °C'); return; }
             const temp = +t.toFixed(1);
             if (cid === 'hypothermia') {
@@ -3969,7 +4038,7 @@
         };
         // Adult weight for the weight-based pathway doses (lipid emulsion, dantrolene, reduced adrenaline)
         window.setPathWeight = (val) => {
-            const w = parseFloat(val);
+            const w = numIn(val);
             if (isNaN(w) || w < 20 || w > 300) { invalid('Enter an adult weight between 20 and 300 kg'); return; }
             const before = state.pathWeight;
             state.pathWeight = +w.toFixed(1);
@@ -4003,7 +4072,7 @@
                 <div class="mt-2 p-2 rounded-lg bg-sky-50 border border-sky-200">
                     <p class="text-sm font-bold text-sky-900">Core temperature${sc.id === 'hypothermia' && state.hypo ? `: ${state.hypo.temp !== null ? `${state.hypo.temp} °C` : 'not measured'} – ${HYPO_RULE[state.hypo.band]}` : ''}</p>
                     <div class="flex flex-wrap gap-2 mt-1">
-                        <input type="number" data-temp-input="${sc.id}" placeholder="°C" step="0.1" min="10" max="45" class="p-2 border rounded w-24 text-center text-slate-900" aria-label="Core temperature in degrees Celsius">
+                        <input type="text" inputmode="decimal" autocomplete="off" data-temp-input="${sc.id}" placeholder="°C" step="0.1" min="10" max="45" class="p-2 border rounded w-24 text-center text-slate-900" aria-label="Core temperature in degrees Celsius">
                         <button type="button" data-temp-set="${sc.id}" class="bg-sky-600 hover:bg-sky-700 text-white font-bold py-2 px-3 rounded shadow">Set temperature</button>
                         ${sc.id === 'hypothermia' ? `
                         <button type="button" data-hypo-estimate="severe" class="bg-white border border-sky-300 text-sky-900 font-semibold py-2 px-3 rounded text-sm">Not measured: below 30 °C</button>
@@ -4014,7 +4083,7 @@
                 <div class="mt-2 p-2 rounded-lg bg-slate-50 border border-slate-200">
                     <p class="text-sm font-bold text-slate-700">Weight for calculated doses${state.pathWeight ? `: ${state.pathWeight} kg` : ' (optional – per-kg doses are shown without it)'}</p>
                     <div class="flex gap-2 mt-1">
-                        <input type="number" data-weight-input placeholder="kg" step="1" min="20" max="300" class="p-2 border rounded w-24 text-center text-slate-900" aria-label="Weight in kilograms">
+                        <input type="text" inputmode="decimal" autocomplete="off" data-weight-input placeholder="kg" step="1" min="20" max="300" class="p-2 border rounded w-24 text-center text-slate-900" aria-label="Weight in kilograms">
                         <button type="button" data-weight-set class="bg-slate-700 hover:bg-slate-800 text-white font-bold py-2 px-3 rounded shadow">Set weight</button>
                     </div>
                 </div>` : '';

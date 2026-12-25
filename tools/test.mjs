@@ -716,7 +716,7 @@ for (const file of FILES) {
     check(l2.includes('Traumatic arrest: left thoracostomy') && l2.includes('Traumatic arrest: right thoracostomy'), 'trauma: thoracostomies logged by side');
     check(g.includes('prepare for resuscitative hysterotomy now'), 'trauma + pregnancy: hysterotomy preparation still prompted', g);
     for (let i = 0; i < 2; i++) { await q.clock.runFor(121000); await q.click('#rhythm-pea-btn'); }
-    check((await text(q, '[data-banner="pregnancy"]')).includes('Resuscitative hysterotomy') && (await q.locator('[data-banner="pregnancy"]').getAttribute('class')).includes('border-red-500'), 'pregnancy: hysterotomy becomes the alert from the 3rd cycle');
+    check((await text(q, '[data-banner="pregnancy"]')).includes('resuscitative hysterotomy') && (await q.locator('[data-banner="pregnancy"]').getAttribute('class')).includes('border-red-500'), 'pregnancy: hysterotomy becomes the alert from the 3rd cycle');
     await q.click('[data-banner="pregnancy"] [data-action="path-tick"]');
     g = await text(q, '#guidance-content');
     check(!g.includes('resuscitative hysterotomy now') && (await log(q)).includes('Pregnancy: resuscitative hysterotomy started'), 'pregnancy: prompt stops once the hysterotomy is logged', g);
