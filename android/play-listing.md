@@ -4,7 +4,7 @@ Paste these into Play Console, **Grow users → Store presence → Main store li
 so the listing describes the version in the uploaded bundle; update this file and the screenshots whenever a feature
 is added or removed (Google rejects listings that promise more than the app delivers).
 
-Checked against `index.html` on 25 December 2026 (version 1.12: second committee review).
+Checked against `index.html` on 25 December 2026 (version 1.13: recheck after the second committee review).
 
 **How the app is presented.** Everywhere (listing, app, privacy notice) it is an aid for trained staff that follows
 the published Resuscitation Council UK 2025 algorithms, not a medical device, and it does not replace training,

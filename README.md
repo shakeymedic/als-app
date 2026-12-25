@@ -17,8 +17,8 @@ Always run `npm run build` after editing `index.html` and commit the regenerated
 
 ## Data on the device
 
-The current record is autosaved to the browser's local storage (so a reload or closed tab does not lose it) and is
-cleared by **New Patient**. Saved records expire after 12 hours. No patient identifiers are requested by the app.
+The current record is autosaved to the browser's local storage (so a reload or closed tab does not lose it) until
+**New Patient**; the last three closed records are then kept under "Earlier records". Saved records expire after 12 hours. No patient identifiers are requested by the app.
 
 ## Countdown to each rhythm / pulse check
 
@@ -39,8 +39,8 @@ reversible cause is ticked as likely. More than one can run together. A pathway 
 Every line is listed beside the guideline sentence it comes from in
 [docs/special-circumstances-sources.md](docs/special-circumstances-sources.md). Change the table and that file together.
 Resuscitation Council UK 2025 takes precedence; where the European Resuscitation Council 2025 paper says something
-different or extra, the app says so and names it. No pathway is shown in newborn mode, and the nine pathways with no
-RCUK paediatric guidance are not offered in paediatric mode.
+different or extra, the app says so and names it. No pathway is shown in newborn mode, and the eight adult-only
+pathways are not offered in paediatric mode (see the sources file for the two that RCUK does cover in children).
 
 ## Android app
 

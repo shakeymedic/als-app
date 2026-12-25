@@ -130,6 +130,14 @@
             body.typing #phone-bar { display: none !important; }
             body.typing.has-bar { padding-bottom: 0; }
         }
+        /* Phones: the words of Undo matter more than its icon, which looks like the restart button beside it */
+        @media (max-width: 480px) {
+            #undo-btn.in-timer-row { padding-left: 3px; padding-right: 3px; justify-content: center; }
+            #undo-btn.in-timer-row svg { display: none; }
+            #undo-btn.in-timer-row #undo-label { text-align: center; overflow: visible; }
+        }
+        /* Laptops: the mode badge and Undo need the room the "Timers" heading took */
+        @media (min-width: 1280px) and (max-width: 1535px) { #timer-title { display: none; } }
         @media (max-width: 379px) { #phone-bar #bar-rearrest { font-size: 1rem; } }
         @media (max-width: 379px) { #phone-bar button:not(#bar-rearrest) { font-size: 0.72rem; padding-left: 2px; padding-right: 2px; } #phone-bar-grid { gap: 0.3rem; } }
         #sheet-backdrop { display: none; position: fixed; inset: 0; z-index: 87; background: rgba(15, 23, 42, 0.35); }
@@ -160,6 +168,12 @@
             #assess-screen button { padding-top: 0.7rem !important; padding-bottom: 0.7rem !important; }
             #assess-screen #rescue-breaths { order: 5; margin-top: 0.5rem; margin-bottom: 0; }
             #assess-screen > .grid.grid-cols-1 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            /* Narrow as well: "Asystole" is the long word, so its column is wider ("Asysto" used to be cut off) */
+            @media (max-width: 430px) {
+                body:not(.neo) #assess-screen > .grid.grid-cols-1 { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+                body:not(.neo) #assess-screen > .grid > div:last-child > .grid { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+                body:not(.neo) #assess-screen .grid .grid button { font-size: 1rem; padding-left: 2px; padding-right: 2px; }
+            }
             body.has-bar #timer-subline.hidden { display: none !important; }
         }
         #sheet-head { display: none; }
@@ -1454,7 +1468,7 @@
         // it can be opened again from the start screen.
         const ARCHIVE_KEY = 'resus-assist-archive-v1', ARCHIVE_MAX = 3;
         // Keep in step with android/gradle.properties (resusVersionName); the tests check the two match
-        const APP_VERSION = '1.12';
+        const APP_VERSION = '1.13';
         const CONTENT_CHECKED = '25 December 2026';
         const validRecord = s => !!s && s.version === 2 && !!s.startTime && !!MODE_LABEL[s.mode] && Array.isArray(s.log);
         // Closed records are kept for 12 hours only: an expired one is removed from storage when the list is read
@@ -1496,6 +1510,7 @@
             e.voided = true;
             state.log.forEach(x => { if (x.warnFor === e.seq) x.voided = true; });
             if (e.type !== 'rhythm') state.counts[e.key] = Math.max(0, (state.counts[e.key] || 0) - 1);
+            if (e.key === 'adrenaline') recheckAdrenalineWarnings(); // a later dose may no longer be "too soon"
             addLog(`Correction: ${e.message} – entered in error`, { type: 'correction' });
             renderInterventionButtons();
             if (state.currentStep === 'PERFORMING_CPR') renderGuidance();
@@ -1650,9 +1665,11 @@
             }
             if (sc.last && adult) {
                 const w = pathKg(), L = lipidStatus(now);
+                // No prompt for a bolus (1.5 ml/kg) that would go over the 12 ml/kg maximum
+                const noRoom = L.mlkg + 1.5 > 12;
                 if (!L.b.length) li('text-amber-700 font-black text-2xl', `Local anaesthetic toxicity: 20% lipid emulsion bolus 1.5 ml/kg IV over 1 min${esc(perKg(1.5, 'ml'))}`);
                 else if (!L.inf) li('text-amber-700 font-black text-2xl', `Local anaesthetic toxicity: start 20% lipid emulsion infusion 15 ml/kg/h${esc(perKg(15, 'ml/h'))}`);
-                else if (L.b.length < 3) {
+                else if (L.b.length < 3 && !noRoom) {
                     const since = (now - L.b[L.b.length - 1]) / 1000;
                     if (since >= 300) li('text-amber-700 font-black text-2xl', `No ROSC 5 min after the lipid bolus: ${L.dbl ? '' : 'double the infusion to 30 ml/kg/h and '}give a further bolus (${L.b.length} of up to 3 given)`);
                     else li('text-slate-700', `Lipid bolus ${L.b.length} of up to 3 given: if no ROSC, next bolus in ${formatTime(300 - since)}`);
@@ -1754,6 +1771,7 @@
                     if (paedsNoAmio) {
                         if (state.shocksDelivered >= 3) li('text-sky-700 font-bold', 'Hypothermia &lt; 30 °C: no amiodarone until &gt; 30 °C');
                     } else if (state.shocksDelivered >= 3 && antiArrCount() === 0) li('text-orange-700 font-black text-2xl lg:text-[1.75rem]', `Give amiodarone ${state.mode === 'ADULT' ? '300 mg' : paedsAmio}${hypoSev ? ' <span class="font-semibold text-lg">(loading dose; no further doses until &gt; 30 °C)</span>' : ''}${givenBtn('amiodarone', 'bg-orange-700 hover:bg-orange-800')}<span class="block font-normal text-xs text-slate-500">${lidoBarred() ? '(local anaesthetic toxicity: do not use lidocaine)' : `(alternative: lidocaine ${state.mode === 'ADULT' ? '100 mg' : (state.wetflag ? `${paedsLido(state.wetflag)} mg` : '1 mg/kg')} by local decision)`}</span>`);
+                    else if (lidoBarred() && antiArrCount() === 1 && state.counts.lidocaine === 1) li('text-orange-700 font-bold', 'Local anaesthetic toxicity: do not give a further dose of lidocaine');
                     else if (!hypoSev && state.mode === 'ADULT' && amio2Due && antiArrCount() === 1 && state.counts.lidocaine === 1) li('text-orange-700 font-black text-2xl lg:text-[1.75rem]', `Give lidocaine 50 mg <span class="font-semibold text-lg">(2nd dose)</span>${givenBtn('lidocaine', 'bg-orange-700 hover:bg-orange-800')}`);
                     else if (!hypoSev && amio2Due && state.counts.amiodarone === 1 && antiArrCount() === 1) li('text-orange-700 font-black text-2xl lg:text-[1.75rem]', `Give amiodarone ${state.mode === 'ADULT' ? '150 mg' : (state.wetflag ? `${paedsAmio2(state.wetflag)} mg` : '5 mg/kg (max 150 mg)') + ' (2nd dose)'}${paedsAmio8 ? ' <span class="font-semibold text-lg">(hypothermia 30–35 °C: 8 min after 1st dose)</span>' : ''}${givenBtn('amiodarone', 'bg-orange-700 hover:bg-orange-800')}`);
                 }
@@ -2048,7 +2066,7 @@
                                     <label class="w-1/3 text-xs font-bold text-teal-800">Weight (kg)<input type="text" inputmode="decimal" autocomplete="off" id="input-weight" placeholder="if known" step="0.1" min="0.5" max="150" value="${state.patientWeight || ''}" class="mt-0.5 p-2 min-h-[48px] lg:min-h-[44px] border rounded w-full text-base font-normal text-slate-900"></label>
                                     <button data-action="calc-age" class="bg-teal-700 hover:bg-teal-800 text-white font-bold py-2 px-4 min-h-[48px] lg:min-h-[44px] rounded w-1/3 shadow">Show doses</button>
                                 </div>
-                                <p class="text-xs text-teal-700">Weight from age: RCUK drug chart, to 14 years (under 1 year use decimals, 0.5 = 6 months). A typed weight overrides it: RCUK 2025 prefers parent-reported weight, then a length tape.</p>
+                                <p class="text-xs text-teal-700">Weight from age: RCUK drug chart, to 14 years (under 1 year use decimals, 0.5 = 6 months). A typed weight overrides it. RCUK 2025: parent-reported weight, then a length tape; if BMI is high, use ideal weight.</p>
                                 ${wetflagResultsHtml()}
                             </div>` : ''}
 
@@ -2341,7 +2359,7 @@
                                 <button data-action="copy-record" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-4 rounded-lg">Copy Record</button>
                                 <button data-action="print-record" class="bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold py-3 px-4 rounded-lg">Print Record</button>
                             </div>
-                            <p class="text-xs text-slate-500 mt-8">Use <strong>New Patient</strong> (top right) to clear this record from the device.</p>
+                            <p class="text-xs text-slate-500 mt-8"><strong>New Patient</strong> (top right) closes this record. It is kept on this device for 12 hours under "Earlier records", then removed.</p>
                             <button data-action="undo-end" class="mt-3 text-sm text-slate-500 hover:text-slate-700 underline px-4 min-h-[44px]">Ended by mistake? Resume this record</button>
                         </div>`;
                     break;
@@ -2404,7 +2422,7 @@
             tick();
             return true;
         };
-        // After a dose time is corrected, re-check each "given too soon" line against the doses in time order
+        // After a dose time is corrected, or a dose is marked as an error, re-check each "given too soon" line against the doses in time order
         const recheckAdrenalineWarnings = () => {
             const doses = byTime(state.log.filter(x => x.key === 'adrenaline' && !x.voided && x.type === 'drug'));
             const interval = adrenalineInterval();
@@ -2413,7 +2431,7 @@
                 if (!w) return;
                 const gap = i > 0 ? Math.floor((d.t - doses[i - 1].t) / 1000) : Infinity;
                 const base = w.message.replace(/ \(no longer applies.*\)$/, '');
-                w.message = gap >= interval ? `${base} (no longer applies: dose times corrected)` : base;
+                w.message = gap >= interval ? `${base} (no longer applies: earlier entries corrected)` : base;
             });
             renderLog(); save();
         };
@@ -2456,6 +2474,9 @@
             roscBtn.classList.toggle('hidden', !inArrest || !!(g && g.offsetParent !== null));
         };
 
+        // Phones: a new step starts at the top of the page. Pressing Start low on a small screen used to leave the page
+        // scrolled down, with the rhythm buttons hidden above it.
+        let shownStep = 'START';
         const updateUI = () => {
             const isPostRosc = state.currentStep === 'POST_ROSC';
             const inArrest = state.isArrestActive && state.outcome === 'ONGOING';
@@ -2489,6 +2510,10 @@
             renderInterventionButtons();
             renderLog();
             syncRoscBtn();
+            if (state.currentStep !== shownStep) {
+                shownStep = state.currentStep;
+                if (window.matchMedia('(max-width: 1023px)').matches) { try { window.scrollTo(0, 0); } catch (e) { /* ignore */ } }
+            }
             tick();
             save();
         };
@@ -2957,6 +2982,7 @@
                 state.shocksDelivered++;
                 state.counts.shocks++;
                 addLog(`Shock 1 delivered (stacked shock 1 of up to 3${state.shockEnergy ? `, ${state.shockEnergy} J` : ''}; ${stackedCirc().name})`, { type: 'shock' });
+                state.shockEnergy = null; // chosen for that shock only, as below
                 state.currentStep = 'STACKED';
                 updateUI();
                 endUndo(u);
@@ -3149,8 +3175,10 @@
         let lastInput = null;
         document.addEventListener('focusin', (e) => { if (e.target.matches('input[type="number"], input[inputmode="decimal"]')) lastInput = e.target; });
         document.addEventListener('input', (e) => { if (e.target.matches('input[type="number"], input[inputmode="decimal"]')) { e.target.classList.remove('field-bad'); const m = e.target.parentElement.parentElement.querySelector('.field-error'); if (m) m.remove(); } });
-        const invalid = (msg, id = null) => {
+        // quiet: Start is being pressed, and a line added under the box would move the button away from the finger
+        const invalid = (msg, id = null, quiet = false) => {
             showToast(msg);
+            if (quiet) return;
             const el = (id && $(id)) || lastInput;
             if (!el || !el.isConnected) return;
             el.classList.add('field-bad');
@@ -3162,11 +3190,23 @@
         // Numbers typed in the weight, age and temperature boxes: a comma is read as a decimal point ("2,5" = 2.5),
         // and anything else that is not a plain number is refused rather than half-read
         const numIn = (v) => { const t = String(v ?? '').trim().replace(',', '.'); return /^\d*\.?\d+$/.test(t) ? parseFloat(t) : NaN; };
+        // Start screen: a value that is refused also clears the one accepted before it. Otherwise "20" changed to "200"
+        // showed 200 in the box while the arrest started on doses for 20 kg.
+        const dropStartWeight = (what, quiet) => {
+            if (state.startTime) return;
+            if (what === 'age') state.patientAge = null;
+            if (what !== 'age' || /^estimated/.test(state.weightSource || '')) { state.patientWeight = 0; state.weightSource = null; }
+            state.wetflag = state.mode === 'PAEDS' && state.patientWeight ? paedsDoses(state.patientWeight, state.patientAge) : null;
+            if (quiet) return;
+            const res = $('wetflag-results'), neo = $('neo-results');
+            if (res) res.outerHTML = wetflagResultsHtml();
+            if (neo) neo.outerHTML = neoResultsHtml();
+        };
         window.updatePaedsCalc = (val, type, quiet = false) => {
             const before = state.patientWeight, beforeSource = state.weightSource;
             if (type === 'age') {
                 const a = Math.round(numIn(val) * 100) / 100; // nearest hundredth of a year
-                if (isNaN(a) || a < 0 || a > 18) { invalid('Enter an age between 0 and 18 years'); return; }
+                if (isNaN(a) || a < 0 || a > 18) { dropStartWeight('age', quiet); invalid('Enter an age between 0 and 18 years', null, quiet); return; }
                 state.patientAge = a;
                 const wIn = $('input-weight');
                 // An actual weight that has been typed in stays: the age is then only used for the tube size
@@ -3194,7 +3234,7 @@
                     state.patientWeight = +estimateWeightFromAge(state.patientAge).toFixed(1);
                     state.weightSource = state.patientAge > WEIGHT_FORMULA_MAX_AGE ? 'estimated from age – RCUK chart stops at 14 years' : 'estimated from age';
                 } else {
-                    if (isNaN(w) || w < 0.5 || w > 150) { invalid('Enter a weight between 0.5 and 150 kg'); return; }
+                    if (isNaN(w) || w < 0.5 || w > 150) { dropStartWeight('weight', quiet); invalid('Enter a weight between 0.5 and 150 kg', null, quiet); return; }
                     state.patientWeight = +w.toFixed(1);
                     state.weightSource = 'entered';
                 }
@@ -3235,7 +3275,7 @@
         window.updateNeoWeight = (val, quiet = false) => {
             const w = numIn(val);
             if (val === '' || isNaN(w)) { state.patientWeight = 0; state.weightSource = null; }
-            else if (w < 0.3 || w > 7) { invalid('Enter a neonatal weight between 0.3 and 7 kg'); return; }
+            else if (w < 0.3 || w > 7) { dropStartWeight('weight', quiet); invalid('Enter a neonatal weight between 0.3 and 7 kg', null, quiet); return; }
             else { state.patientWeight = +w.toFixed(2); state.weightSource = 'entered'; }
             if (quiet) return;
             const res = $('neo-results');
@@ -3530,7 +3570,9 @@
             // The record just finished is kept under "Earlier records" for 12 hours, in case it was not copied or printed
             const wasPractice = practice;
             practice = false;
-            const archived = state.startTime && !wasPractice ? archiveRecord({ ...state, savedAt: Date.now() }) : true;
+            // So is one still offered on the start screen as "Previous record" (it used to be deleted without a word)
+            const closing = state.startTime ? { ...state, savedAt: Date.now() } : pendingRestore;
+            const archived = closing && !wasPractice ? archiveRecord(closing) : true;
             // The next patient always starts in adult mode with the countdown sound on, whatever the last one used:
             // a mode or a muted sound carried over from the previous patient is easy to miss
             state = newState('ADULT');
@@ -4035,7 +4077,7 @@
             // Child on a phone: weight, shock energy and tube size on one line under the clocks; a tap opens the full list
             const wfS = $('wetflag-strip'), wf = state.mode === 'PAEDS' && state.isArrestActive ? state.wetflag : null;
             wfS.classList.toggle('hidden', !wf);
-            if (wf) wfS.textContent = `${wf.weight} kg · shock ${wf.energy > 200 ? '120–200' : wf.energy} J${wf.tube ? ` · tube ${wf.tube.cuffed} cuffed` : ''} · all doses`;
+            if (wf) wfS.textContent = `${wf.weight} kg · shock ${wf.energy > 200 ? '120–200' : wf.energy} J${wf.tube ? ` · tube ${wf.tube.cuffed ? `${wf.tube.cuffed} cuffed` : `${wf.tube.uncuffed} uncuffed`}` : ''} · all doses`;
             const show = postRosc || (state.isArrestActive && state.outcome === 'ONGOING' && state.currentStep !== 'START' && state.currentStep !== 'PRE_ARREST_INFO');
             bar.classList.toggle('hidden', !show);
             document.body.classList.toggle('has-bar', show);
@@ -4052,7 +4094,7 @@
             $('sheet-check-btn').classList.toggle('hidden', !state.isCprInProgress);
             if (show && bar.offsetHeight) document.documentElement.style.setProperty('--bar-h', bar.offsetHeight + 'px');
             if (postRosc) {
-                $('bar-end').textContent = state.mode === 'NEO' ? 'End resuscitation' : 'End / handover';
+                $('bar-end').textContent = 'End / handover';
                 $('phone-bar-grid').className = 'grid gap-2 grid-cols-4';
                 if (phone) { if (settingsRow.parentElement !== $('controls-panel')) { $('controls-panel').appendChild(settingsRow); settingsRow.classList.add('moved'); } }
                 return;
@@ -4306,7 +4348,7 @@
                         <h3 class="font-bold text-lg">Special circumstances</h3>
                         <button type="button" data-circ-back class="bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold py-1.5 px-4 rounded-lg min-h-[48px] lg:min-h-0">Back to guidance</button>
                     </div>
-                    <p class="text-xs text-slate-500 mb-2">Choose one to start its pathway: actions to tick off, changed prompts and extra buttons. It adds to the standard algorithm and does not replace clinical judgement.${state.mode === 'PAEDS' ? ' Pathways with adult-only guidance are not shown in paediatric mode.' : ''}</p>
+                    <p class="text-xs text-slate-500 mb-2">Choose one to start its pathway: actions to tick off, changed prompts and extra buttons. It adds to the standard algorithm and does not replace clinical judgement.${state.mode === 'PAEDS' ? ' Some pathways are adult only in this app and are not shown.' : ''}</p>
                     <div class="space-y-2">${active.map(circCardHtml).join('')}</div>
                     ${groups}
                 </div>`;

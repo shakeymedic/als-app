@@ -273,6 +273,7 @@ for (const file of FILES) {
     // Double tap on End Arrest on a phone must not choose an outcome
     q = await fresh({ width: 360, height: 640 });
     await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
+    await q.waitForTimeout(600); // End Arrest scrolls to where PEA was: no person gets there within the half-second tap guard
     await q.locator('#end-arrest-btn').scrollIntoViewIfNeeded();
     box = await q.locator('#end-arrest-btn').boundingBox();
     await q.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
@@ -294,7 +295,7 @@ for (const file of FILES) {
     await q.fill('#input-weight', ''); await q.locator('#input-weight').blur();
     check(await S(q, () => [state.patientWeight, state.weightSource].join()) === '18,estimated from age', 'WETFLAG: emptying the weight box goes back to the age estimate');
     await q.fill('#input-weight', '0.2'); await q.locator('#input-weight').blur();
-    check(await S(q, () => state.patientWeight) === 18, 'WETFLAG: weight under 0.5 kg refused');
+    check(await S(q, () => state.patientWeight) === 0, 'WETFLAG: weight under 0.5 kg refused, and the earlier weight is not kept in its place (1.13)', await S(q, () => state.patientWeight));
     await q.fill('#input-age', '6'); await q.fill('#input-weight', '25'); await q.locator('#input-weight').blur(); await q.click('button[data-action="calc-age"]');
     check((await text(q, '#wetflag-results')).includes('cuffed 5.0, uncuffed 5.5 mm'), 'tube size given as one size on the RCUK chart is shown as one size', await text(q, '#wetflag-results'));
     await q.click('#start-arrest-btn'); await q.click('#rhythm-vf-btn');
@@ -1524,6 +1525,74 @@ for (const file of FILES) {
 
     q = await fresh();
     check((await text(q, '#metronome-btn')).includes('Metronome: Off'), 'metronome button says whether it is on or off');
+  }
+
+  // --- 1.13 (recheck, 25 Dec 2026)
+  {
+    // A finished record offered on the start screen is archived, not deleted, by New Patient
+    let q = await fresh();
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn'); await q.click('button[data-drug="adrenaline"]');
+    await S(q, () => { state.outcome = 'STOPPED'; state.isArrestActive = false; state.isCprInProgress = false; state.cycleEndsAt = null; state.endTime = Date.now(); state.currentStep = 'ENDED'; updateUI(); });
+    check((await text(q, '#guidance-content')).includes('kept on this device for 12 hours'), 'ended screen says the record is kept 12 hours, not cleared');
+    const q2 = await fresh({ keepStorageFrom: q.context() });
+    check(await S(q2, () => !!pendingRestore), 'finished record offered after a reload');
+    await q2.click('#reset-app-btn');
+    check(await S(q2, () => loadArchive().length === 1 && loadArchive()[0].counts.adrenaline === 1), 'New Patient on the start screen keeps the offered record under Earlier records');
+    check(await q2.isVisible('#earlier-records'), 'and Earlier records is shown at once');
+
+    // Local anaesthetic toxicity chosen after lidocaine was given: never a second lidocaine prompt
+    q = await fresh();
+    await q.click('#start-arrest-btn');
+    await S(q, () => { state.counts.lidocaine = 1; state.shocksDelivered = state.counts.shocks = 5; state.currentRhythm = 'SHOCKABLE'; });
+    check((await S(q, () => buildConsiderations())).includes('Give lidocaine 50 mg'), 'after lidocaine and 5 shocks: second dose prompted');
+    await S(q, () => toggleSpecialCirc('last'));
+    const c = await S(q, () => buildConsiderations());
+    check(!c.includes('Give lidocaine') && c.includes('do not give a further dose of lidocaine'), 'local anaesthetic toxicity: no second lidocaine prompt', c);
+
+    // Lipid emulsion: no further bolus prompt once a bolus would pass 12 ml/kg
+    const lip = await S(q, () => { const n = Date.now(); state.pathSteps.last = { bolus: [n - 25 * 60000], infusion: [n - 25 * 60000], double: [n - 20 * 60000] }; const a = buildConsiderations(n); state.pathSteps.last = { bolus: [n - 6 * 60000], infusion: [n - 6 * 60000] }; return [a, buildConsiderations(n)]; });
+    check(!lip[0].includes('give a further bolus') && lip[1].includes('give a further bolus'), 'lipid bolus prompted at 5 min, but not when it would exceed 12 ml/kg');
+
+    // Recorded energy is not carried through stacked shocks
+    q = await fresh();
+    await S(q, () => toggleSpecialCirc('cath-lab'));
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-vf-btn'); await q.click('[data-energy="200"]'); await q.click('#deliver-shock-btn');
+    await q.waitForTimeout(600); await q.click('#stack-shock-btn');
+    const sh = await S(q, () => state.log.filter(e => e.type === 'shock').map(e => e.message));
+    check(sh[0].includes('200 J') && !sh[1].includes('200 J'), 'stacked shocks: an energy is recorded only for the shock it was chosen for', sh.join(' | '));
+
+    // Small phone: the page starts at the top, and every rhythm label fits its button
+    for (const mode of ['ADULT', 'PAEDS']) {
+      q = await fresh({ width: 360, height: 640 });
+      await q.click(`[data-mode="${mode}"]`);
+      if (mode === 'PAEDS') await q.fill('#input-age', '0');
+      await q.click('#start-arrest-btn');
+      const r = await S(q, () => ({ y: window.scrollY, bar: document.getElementById('phone-bar').getBoundingClientRect().top, timer: document.getElementById('timer-container').getBoundingClientRect().bottom,
+        b: [...document.querySelectorAll('[data-rhythm]')].map(b => { const x = b.getBoundingClientRect(); return { t: b.textContent, top: x.top, bottom: x.bottom, over: b.scrollWidth > b.clientWidth }; }) }));
+      check(r.y === 0 && r.b.every(b => b.top >= r.timer && b.bottom <= r.bar && !b.over), `360x640 ${mode}: all rhythm buttons on screen at once after Start, no label cut off`, JSON.stringify(r));
+      if (mode === 'PAEDS') check((await text(q, '#wetflag-strip')).includes('3.0 uncuffed') && !(await text(q, '#wetflag-strip')).includes('null'), 'under 1 month: the dose strip shows the uncuffed tube', await text(q, '#wetflag-strip'));
+      await q.waitForTimeout(600); await q.click('#rhythm-pea-btn');
+      check(await S(q, () => { const u = document.getElementById('undo-btn'), l = document.getElementById('undo-label').getBoundingClientRect(), b = u.getBoundingClientRect(); return u.scrollWidth <= u.clientWidth + 1 && l.width > 15 && l.bottom <= b.bottom + 1; }), `360x640 ${mode}: the Undo label can be read`);
+    }
+
+    // A refused weight never leaves the earlier one in use
+    q = await fresh({ width: 390, height: 844 });
+    await q.click('[data-mode="PAEDS"]'); await q.fill('#input-weight', '20'); await q.locator('#input-weight').blur();
+    check(await S(q, () => state.wetflag.weight) === 20, 'weight accepted');
+    await q.fill('#input-weight', '200'); await q.click('#start-arrest-btn');
+    check(await S(q, () => state.isArrestActive && !state.wetflag && !state.patientWeight), 'weight changed to an impossible one: no doses from the earlier weight', JSON.stringify(await S(q, () => [state.patientWeight, state.wetflag])));
+    q = await fresh({ width: 390, height: 844 });
+    await q.click('[data-mode="NEO"]'); await q.fill('#input-neo-weight', '1.2'); await q.locator('#input-neo-weight').blur();
+    await q.fill('#input-neo-weight', '12'); await q.click('#start-arrest-btn');
+    check(await S(q, () => neoAssumed()), 'newborn weight changed to an impossible one: falls back to the labelled assumed weight');
+
+    // A "too soon" warning is withdrawn when the earlier dose turns out to be an error
+    q = await fresh();
+    await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn'); await q.click('button[data-drug="adrenaline"]');
+    await q.clock.runFor(30000); await q.click('button[data-drug="adrenaline"]');
+    await S(q, () => voidEntry(state.log.find(e => e.key === 'adrenaline').seq));
+    check((await log(q)).some(m => /after previous dose.*no longer applies/.test(m)), 'adrenaline "too soon" line corrected when the earlier dose is marked as an error');
+    check(q.errs.length === 0, 'no page errors (1.13)', q.errs.join(' | '));
   }
 
   // --- 1.12 (second committee review, 25 Dec 2026)
