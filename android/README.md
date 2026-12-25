@@ -13,7 +13,7 @@ What the app adds to the web page:
 - **Screen stays on** while the app is open.
 - **Back button** asks before closing, so the app is not closed by accident during an arrest. The current
   record stays saved on the phone for 12 hours either way, as on the website.
-- The EM Evidence logo is bundled (the website hotlinks it), and guideline links open in the phone's browser.
+- Guideline links open in the phone's browser. The EM Evidence logo is part of the web app (`icons/`), so nothing is fetched.
 
 The build copies the web app and makes these changes to `index.html` (`copySite` in `app/build.gradle.kts`).
 It fails if `index.html` changes in a way that stops them applying.
@@ -62,8 +62,9 @@ the developer is responsible for their accuracy.
 
 - **Privacy policy:** https://www.emevidence.org/privacy.html (the "Our apps" section covers this app).
 - **Data safety:** no data collected and no data shared. The app has no account, analytics or advertising and
-  makes no network requests; the current record is kept only in the app's own storage on the phone and is
-  cleared by New Patient or after 12 hours. Android backup is turned off for the app.
+  makes no network requests; records are kept only in the app's own storage on the phone. The current record
+  expires after 12 hours; after New Patient the last three closed records are kept for 12 hours and then removed.
+  Android backup and device-to-device transfer are turned off for the app (`data_extraction_rules.xml`).
 - **Permissions:** none.
 - **App access:** all functionality is available without special access.
 - **Ads:** none. **Advertising ID:** no (no AD_ID permission, no ad or analytics SDK). **Target audience:** 18

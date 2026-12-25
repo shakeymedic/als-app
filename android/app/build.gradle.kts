@@ -51,16 +51,14 @@ android {
     buildFeatures { buildConfig = true }
 }
 
-// Copies the web app into the app's assets. In index.html it swaps the hotlinked logo for a bundled
-// copy, drops the service worker (the files are already on the phone) and loads android-bridge.js,
+// Copies the web app into the app's assets (the logo is in icons/). In index.html it drops the service worker (the files are already on the phone) and loads android-bridge.js,
 // which gives the page spoken prompts and printing through Android (WebView has neither).
 val copySite = tasks.register<Sync>("copySite") {
     from(webRoot) {
         include("index.html", "vendor/**", "icons/**")
         filesMatching("index.html") {
             filter { line: String ->
-                line.replace("https://raw.githubusercontent.com/shakeymedic/wmem/main/emevidence_logo.png", "android/emevidence_logo.png")
-                    .replace("<script src=\"sw-register.js\"></script>", "")
+                line.replace("<script src=\"sw-register.js\"></script>", "")
                     .replace("<script src=\"vendor/icons.js\"></script>",
                         "<script src=\"android/android-bridge.js\"></script>\n    <script src=\"vendor/icons.js\"></script>")
             }
@@ -71,7 +69,7 @@ val copySite = tasks.register<Sync>("copySite") {
     doLast {
         val html = destinationDir.resolve("index.html").readText()
         check("android/android-bridge.js" in html) { "index.html no longer loads vendor/icons.js the expected way: update copySite in android/app/build.gradle.kts" }
-        check("raw.githubusercontent.com" !in html) { "index.html still hotlinks the logo: update copySite in android/app/build.gradle.kts" }
+        check("raw.githubusercontent.com" !in html) { "index.html loads something from GitHub: bundle it instead" }
         check("sw-register.js" !in html) { "index.html still registers the service worker: update copySite in android/app/build.gradle.kts" }
     }
 }

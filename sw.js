@@ -3,7 +3,7 @@
 // always gets the latest version; the cached copy is only used when the network fails
 // or takes more than a few seconds. Fonts and libraries from other sites are served
 // from the cache and refreshed in the background.
-const CACHE = 'als-app-v4';
+const CACHE = 'als-app-v5';
 const PRECACHE = [
   "./",
   "index.html",
@@ -15,7 +15,8 @@ const PRECACHE = [
   "icons/icon-192.png",
   "icons/icon-512.png",
   "icons/maskable-512.png",
-  "icons/apple-touch-icon.png"
+  "icons/apple-touch-icon.png",
+  "icons/emevidence-logo.png"
 ];
 const NETWORK_TIMEOUT_MS = 4000;
 
@@ -47,7 +48,16 @@ function networkFirst(event) {
   event.waitUntil(network.then((response) => {
     if (response && response.ok) {
       const copy = response.clone();
-      return caches.open(CACHE).then((cache) => cache.put(request, copy));
+      // "./" and "index.html" are the same page: keep both cached copies current, so the app
+      // opens offline at the latest version whichever address it was started from.
+      const path = new URL(request.url).pathname;
+      const page = request.mode === 'navigate' && /\/(index\.html)?$/.test(path);
+      const twin = page ? (path.endsWith('index.html') ? './' : 'index.html') : null;
+      const twinCopy = twin ? response.clone() : null;
+      return caches.open(CACHE).then((cache) => Promise.all([
+        cache.put(request, copy),
+        twin ? cache.put(new Request(twin), twinCopy) : null
+      ]));
     }
   }).catch(() => {}));
   const cached = () => caches.match(request, { ignoreSearch: request.mode === 'navigate' })
