@@ -872,7 +872,7 @@ for (const file of FILES) {
     await p.click('button[data-mode="PAEDS"]'); await p.fill('#input-age', '5'); await p.click('button[data-action="calc-age"]');
     check(await fits(), `${w}×${h}: paediatric start screen fits`);
     await p.click('#start-arrest-btn'); await p.click('#rhythm-asys-btn');
-    check(await fits(), `${w}×${h}: paediatric CPR fits`);
+    check(await fits(), `${w}×${h}: paediatric CPR fits`, await S(p, () => `page +${document.documentElement.scrollHeight - innerHeight}; ` + ['left-column', 'main-panel', 'right-column', 'content-area'].map(id => { const e = document.getElementById(id); return e ? `${id} +${e.scrollHeight - e.clientHeight}` : ''; }).join(', ') + `; fonts ${getComputedStyle(document.body).fontFamily}`));
   }
 
   // --- December 2026 plan items 1 to 10: undo, Given buttons, old record question, age at Start, lidocaine, touch targets
