@@ -27,10 +27,11 @@ staff and does not replace local protocols.
 - The app **names no thoracostomy site** (the RCUK chart does not; ERC text describes the 4th intercostal space).
 - Malignant hyperthermia has no treatment on the RCUK 2025 page; the whole pathway is ERC and is labelled as such.
 - The lipid emulsion running total is an **estimate** from the times the bolus and infusion buttons were tapped.
-- Nine pathways have no RCUK paediatric guidance (hypokalaemia, hyperthermia, malignant hyperthermia, coronary
+- Eight pathways are adult only in the app (hyperthermia, malignant hyperthermia, coronary
   thrombosis, local anaesthetic toxicity, after cardiac surgery, catheter laboratory, haemodialysis, LVAD). They are
   **not offered in paediatric mode**, so that no fixed adult dose can appear there. Pregnancy is offered in paediatric
-  mode and labelled as adult guidance (as in version 1.4). No pathway is shown in newborn mode.
+  mode and labelled as adult guidance (as in version 1.4). RCUK 2025 PLS does have short paediatric text on heat stroke,
+  malignant hyperthermia and up to three stacked shocks in a monitored child; the app does not show it. No pathway is shown in newborn mode.
 - The "elapsed time" clocks (thoracotomy 15 min, re-sternotomy 5 min) show the time since the record was started,
   which may be later than the loss of vital signs.
 
