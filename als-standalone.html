@@ -538,7 +538,7 @@
         </div>
 
         <div id="right-column" class="w-full">
-            <div id="patient-info-display" class="hidden bg-white p-3 rounded-xl shadow-lg text-xs font-mono border-2"></div>
+            <div id="patient-info-display" class="hidden bg-white p-3 rounded-xl shadow-lg text-xs border-2"></div>
             <div id="left-panel-combined" class="bg-white rounded-xl shadow-lg p-4 hidden">
                  <div id="sheet-head" class="items-center gap-2 mb-3">
                      <button id="sheet-check-btn" type="button" class="flex-1 bg-yellow-400 text-slate-900 font-bold rounded-lg min-h-[48px] px-2 text-base">Check rhythm now</button>
@@ -1909,10 +1909,10 @@
         const updatePatientInfoDisplay = () => {
             let html = '';
             if (state.startTime && state.mode === 'PAEDS' && state.wetflag) {
-                patientInfoDisplay.className = 'bg-white px-3 py-2 rounded-xl shadow-lg text-xs font-mono border-2 bg-teal-50 border-teal-300';
+                patientInfoDisplay.className = 'bg-white px-3 py-2 rounded-xl shadow-lg text-xs border-2 bg-teal-50 border-teal-300';
                 html = weightPanelHtml('WETFLAG Quick Reference', paedsInfoLines(), false);
             } else if (state.startTime && state.mode === 'NEO') {
-                patientInfoDisplay.className = 'bg-white px-3 py-2 rounded-xl shadow-lg text-xs font-mono border-2 bg-pink-50 border-pink-300';
+                patientInfoDisplay.className = 'bg-white px-3 py-2 rounded-xl shadow-lg text-xs border-2 bg-pink-50 border-pink-300';
                 html = weightPanelHtml('Neonatal Quick Reference', neoInfoLines(), true);
             }
             // Redrawing must not wipe a weight that is being typed (the panel is redrawn when a cycle ends, for example)
