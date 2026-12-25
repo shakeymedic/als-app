@@ -273,6 +273,7 @@ for (const file of FILES) {
     // Double tap on End Arrest on a phone must not choose an outcome
     q = await fresh({ width: 360, height: 640 });
     await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
+    await q.waitForTimeout(600); // End Arrest scrolls to where PEA was: no person gets there within the half-second tap guard
     await q.locator('#end-arrest-btn').scrollIntoViewIfNeeded();
     box = await q.locator('#end-arrest-btn').boundingBox();
     await q.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
@@ -294,7 +295,7 @@ for (const file of FILES) {
     await q.fill('#input-weight', ''); await q.locator('#input-weight').blur();
     check(await S(q, () => [state.patientWeight, state.weightSource].join()) === '18,estimated from age', 'WETFLAG: emptying the weight box goes back to the age estimate');
     await q.fill('#input-weight', '0.2'); await q.locator('#input-weight').blur();
-    check(await S(q, () => state.patientWeight) === 18, 'WETFLAG: weight under 0.5 kg refused');
+    check(await S(q, () => state.patientWeight) === 0, 'WETFLAG: weight under 0.5 kg refused, and the earlier weight is not kept in its place (1.13)', await S(q, () => state.patientWeight));
     await q.fill('#input-age', '6'); await q.fill('#input-weight', '25'); await q.locator('#input-weight').blur(); await q.click('button[data-action="calc-age"]');
     check((await text(q, '#wetflag-results')).includes('cuffed 5.0, uncuffed 5.5 mm'), 'tube size given as one size on the RCUK chart is shown as one size', await text(q, '#wetflag-results'));
     await q.click('#start-arrest-btn'); await q.click('#rhythm-vf-btn');
