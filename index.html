@@ -2504,7 +2504,7 @@
             if (e.loggedAt == null) e.loggedAt = from;
             e.t = to;
             // The ROSC time is also held outside the log (it stops the arrest clock); the two can differ by a millisecond
-            if (e.type === 'rosc') { const i = state.roscTimes.findIndex(t => Math.abs(t - from) < 2000); if (i >= 0) state.roscTimes[i] = to; }
+            if (e.type === 'rosc') { const i = state.roscTimes.findIndex(t => Math.abs(t - from) < 2000); if (i >= 0) state.roscTimes[i] -= from - to; }
             // One correction line per entry, however many times its time is moved
             const msg = timeCorrectionText(e);
             const prev = e.corrSeq != null ? state.log.find(x => x.seq === e.corrSeq) : null;
