@@ -4,7 +4,7 @@
   "description": "Resuscitation Assist (RCUK ALS/PLS/NLS) - build tooling only; the app itself is static HTML.",
   "scripts": {
     "build": "node tools/build.mjs",
-    "test": "node tools/test.mjs"
+    "test": "node tools/test.mjs && node tools/test-review-fixes.mjs"
   },
   "devDependencies": {
     "lucide": "1.48.0",

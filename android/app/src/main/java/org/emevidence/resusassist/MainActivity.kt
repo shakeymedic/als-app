@@ -164,6 +164,10 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             return engine.speak(text.take(TextToSpeech.getMaxSpeechInputLength()), TextToSpeech.QUEUE_ADD, null, "resus") == TextToSpeech.SUCCESS
         }
 
+        /** False until the speech engine has started: until then the page keeps its beeps, because nothing is spoken. */
+        @JavascriptInterface
+        fun speechReady(): Boolean = ttsReady && !ttsFailed
+
         /** Media volume as a percentage (0 = silent). The beeps and the spoken prompts both follow it. */
         @JavascriptInterface
         fun mediaVolume(): Int {
@@ -216,10 +220,12 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
             assetLoader.shouldInterceptRequest(request.url)
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-            if (request.url.host == WebViewAssetLoader.DEFAULT_DOMAIN) return false
+            val url = request.url
+            if (url.scheme == "https" && url.host == WebViewAssetLoader.DEFAULT_DOMAIN && url.path?.startsWith("/assets/site/") == true) return false
+            if (url.scheme != "https") return true // every link in the app is https: anything else is not opened
             // The RCUK guideline PDFs and any other link open in the phone's own apps
             try {
-                startActivity(Intent(Intent.ACTION_VIEW, request.url).addCategory(Intent.CATEGORY_BROWSABLE))
+                startActivity(Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE))
             } catch (e: ActivityNotFoundException) {
                 Toast.makeText(this@MainActivity, R.string.no_app_for_link, Toast.LENGTH_LONG).show()
             }
