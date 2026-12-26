@@ -1,5 +1,5 @@
 // Regression tests for the faults in docs/perplexity-review-astra.md (01-16) and docs/perplexity-security-neon.md
-// (F-01 to F-08). Each check is labelled with the finding it covers. Run by `npm test` after tools/test.mjs,
+// (F-01 to F-08), and in docs/perplexity-e2e-findings.md (E2E-01 to E2E-11). Each check is labelled with the finding it covers. Run by `npm test` after tools/test.mjs,
 // or on its own: node tools/test-review-fixes.mjs
 import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
@@ -301,6 +301,175 @@ for (const file of ['index.html', 'als-standalone.html']) {
   await run('F-07', async () => {
     const p = await fresh(); await S(p, () => { showAbout(); });
     check(await S(p, () => document.querySelector('meta[name="referrer"]')?.content === 'no-referrer' && [...document.querySelectorAll('a[target="_blank"]')].every(a => a.relList.contains('noreferrer'))), 'F-07 outside links send no referrer');
+  });
+
+  // --- docs/perplexity-e2e-findings.md
+  await run('E2E-01', async () => {
+    const a = await pea(); await press(a, '#end-arrest-btn'); await choose(a, 'Resuscitation stopped');
+    const b = await fresh({ ctx: a.context() });
+    const first = (await stored(a, SESSION)).startTime;
+    await press(b, '[data-action="discard-saved"]');
+    await press(a, '#reset-app-btn'); await choose(a, 'Close record'); await a.clock.runFor(5000);
+    await press(a, 'button[data-mode="PAEDS"]'); await press(a, '#start-arrest-btn');
+    await S(a, () => { addLog('Note: Second training event', { type: 'note' }); });
+    const second = await S(a, () => state.startTime);
+    await choose(b, 'Delete record');
+    const left = await stored(a, SESSION);
+    check(second !== first && !!left && left.startTime === second && left.log.some(e => e.message === 'Note: Second training event'), 'E2E-01 confirming Clear for an old record does not delete a new one started in another tab', JSON.stringify(left && left.startTime));
+    check((await stored(a, ARCHIVE)).some(x => x.startTime === first) && /Nothing deleted/.test(await text(b, '#toast-text')), 'E2E-01 the app says nothing was deleted, and the old record is still under Earlier records');
+    // Same record, but added to in another tab since Clear was pressed
+    const c = await pea(); await press(c, '#end-arrest-btn'); await choose(c, 'Resuscitation stopped');
+    const d = await fresh({ ctx: c.context() });
+    await press(d, '[data-action="discard-saved"]');
+    await S(c, () => { state.details.location = 'Training bay'; save(); });
+    await choose(d, 'Delete record');
+    check(((await stored(c, SESSION)) || { details: {} }).details.location === 'Training bay', 'E2E-01 a record changed since Clear was pressed is not deleted');
+    await press(d, '[data-action="discard-saved"]'); await choose(d, 'Delete record');
+    check(await stored(d, SESSION) === null && await d.locator('[data-action="discard-saved"]').count() === 0, 'E2E-01 Clear still deletes the record it names');
+    check(a.errs.concat(b.errs, c.errs, d.errs).length === 0, 'E2E-01 no page errors', a.errs.concat(b.errs, c.errs, d.errs).join(' | '));
+  });
+
+  const child = async () => { const p = await fresh(); await press(p, 'button[data-mode="PAEDS"]'); return p; };
+  // Fills a box and leaves it, as a person does by tapping elsewhere
+  const enter = async (p, sel, v) => { await p.fill(sel, v); await p.locator(sel).blur(); };
+  const weights = p => S(p, () => [state.patientWeight, state.weightSource, state.patientAge].join());
+
+  await run('E2E-02', async () => {
+    const p = await child();
+    await enter(p, '#input-age', '4'); await press(p, '[data-action="calc-age"]');
+    check(await weights(p) === '16,estimated from age,4', 'E2E-02 set-up: the weight is estimated from the age', await weights(p));
+    await enter(p, '#input-age', '44'); await press(p, '[data-action="calc-age"]');
+    check(await p.inputValue('#input-weight') === '', 'E2E-02 a refused age also clears the weight estimated from the last one', await p.inputValue('#input-weight'));
+    await press(p, '#start-arrest-btn');
+    check(await S(p, () => state.patientWeight) === 0 && !(await log(p)).some(m => m.startsWith('Weight:')), 'E2E-02 an old estimate is never logged as an entered weight', JSON.stringify(await log(p)));
+    const q = await child();
+    await enter(q, '#input-weight', '18'); await enter(q, '#input-age', '44'); await press(q, '[data-action="calc-age"]');
+    check(await q.inputValue('#input-weight') === '18', 'E2E-02 a weight the user typed stays when the age is refused');
+    await press(q, '#start-arrest-btn');
+    check(await weights(q) === '18,entered,', 'E2E-02 and is used as entered', await weights(q));
+  });
+
+  await run('E2E-05', async () => {
+    let p = await child();
+    await enter(p, '#input-age', '4'); await press(p, '[data-action="calc-age"]');
+    await p.fill('#input-age', ''); await press(p, '#start-arrest-btn'); // straight to Start, without leaving the box first
+    check(await weights(p) === '0,,' && !(await log(p)).some(m => m.startsWith('Weight:')), 'E2E-05 a cleared age, and its estimate, are not carried into the record', await weights(p));
+    p = await child();
+    await enter(p, '#input-age', '4'); await press(p, '[data-action="calc-age"]'); await enter(p, '#input-age', '');
+    check(await p.inputValue('#input-weight') === '' && !/4 yr/.test(await text(p, '#guidance-content')), 'E2E-05 clearing the age removes the estimate and the doses shown for it');
+    await press(p, '#special-circs-tab'); await press(p, 'button[data-circ="drowning"]'); await press(p, '[data-circ-back]');
+    check(await p.inputValue('#input-age') === '', 'E2E-05 a cleared age does not come back when the screen is redrawn', await p.inputValue('#input-age'));
+    p = await child();
+    await enter(p, '#input-weight', '18'); await enter(p, '#input-age', '4'); await press(p, '[data-action="calc-age"]');
+    await p.fill('#input-age', ''); await press(p, '#pre-arrested-btn'); await press(p, '#continue-from-pre-arrest-btn');
+    check(await weights(p) === '18,entered,', 'E2E-05 a typed weight stays when the age is cleared (handover start)', await weights(p));
+  });
+
+  await run('E2E-10', async () => {
+    const p = await child(), bad = sel => p.locator(sel).evaluate(el => el.classList.contains('field-bad'));
+    await enter(p, '#input-weight', '18'); await press(p, '[data-action="calc-age"]');
+    check(!(await bad('#input-weight')) && await p.locator('.field-error').count() === 0 && await weights(p) === '18,entered,', 'E2E-10 a weight on its own is accepted without asking for an age', await weights(p));
+    await enter(p, '#input-weight', ''); await press(p, '[data-action="calc-age"]');
+    check(await bad('#input-age') && !(await bad('#input-weight')) && /age between 0 and 18/.test(await text(p, '.field-error')), 'E2E-10 with both boxes empty, the age box is the one marked');
+  });
+
+  await run('E2E-03', async () => {
+    const setTemp = async (p, v) => { await p.fill('[data-temp-input="hypothermia"]', v); await press(p, '[data-temp-set="hypothermia"]'); };
+    const open = async () => { const p = await fresh(); await press(p, '#start-arrest-btn'); await press(p, '#special-circs-tab'); await press(p, 'button[data-circ="hypothermia"]'); return p; };
+    const undo = p => press(p, '[data-step-undo="temp"]');
+    const live = p => S(p, () => state.log.filter(e => e.key === 'temp' && !e.voided).map(e => e.message));
+    let p = await open();
+    await setTemp(p, '32,5'); await undo(p);
+    check(await S(p, () => state.hypo) === null && !(await text(p, 'div[data-circ="hypothermia"]')).includes('32.5'), 'E2E-03 undo withdraws the temperature as well as the tick', JSON.stringify(await S(p, () => state.hypo)));
+    check((await live(p)).length === 0 && (await log(p)).some(m => /^Correction: Hypothermia: core temperature 32\.5 °C .* – entered in error$/.test(m)), 'E2E-03 the measurement is marked as an error and the correction names it', JSON.stringify(await log(p)));
+    const q = await fresh({ ctx: p.context() });
+    check(!/32\.5 °C, /.test(await S(q, () => buildRecordText())), 'E2E-03 the record after a reload no longer uses the withdrawn temperature');
+    p = await open();
+    await setTemp(p, '28'); await setTemp(p, '32.5'); await undo(p);
+    check(await S(p, () => state.hypo.temp + ',' + state.hypo.band) === '28,severe' && (await live(p)).length === 1 && await S(p, () => stepDone('hypothermia', 'temp')), 'E2E-03 undo of a second temperature goes back to the first, which stays ticked', JSON.stringify(await S(p, () => state.hypo)));
+    await undo(p);
+    check(await S(p, () => state.hypo === null && !stepDone('hypothermia', 'temp')) && (await live(p)).length === 0, 'E2E-03 undo again withdraws the first');
+    p = await open();
+    await press(p, '[data-hypo-estimate="severe"]'); await setTemp(p, '32.5'); await undo(p);
+    check(await S(p, () => state.hypo && state.hypo.band === 'severe' && state.hypo.temp === null) === true, 'E2E-03 undo of a temperature goes back to the estimate chosen before it');
+    p = await open();
+    await press(p, '[data-step="temp"]'); await undo(p);
+    check(await S(p, () => !stepDone('hypothermia', 'temp') && state.log.filter(e => e.key === 'p:hypothermia:temp' && e.voided).length === 1), 'E2E-03 a tick made by hand is still undone');
+    check(p.errs.length === 0, 'E2E-03 no page errors', p.errs.join(' | '));
+  });
+
+  await run('E2E-04', async () => {
+    const p = await fresh();
+    await press(p, '#pre-arrested-btn'); await p.fill('#pre-cpr-ago', '8'); await p.fill('#pre-cycles', ''); await p.fill('#pre-shocks', '3'); await p.fill('#pre-adrenaline', '2');
+    await press(p, '#special-circs-tab'); await press(p, 'button[data-circ="drowning"]'); await press(p, '[data-circ-back]');
+    const kept = [];
+    for (const f of ['cpr-ago', 'cycles', 'shocks', 'adrenaline', 'amiodarone']) kept.push(await p.inputValue(`#pre-${f}`));
+    check(kept.join() === '8,,3,2,0', 'E2E-04 choosing a special circumstance keeps the handover entries', kept.join());
+    await press(p, '#continue-from-pre-arrest-btn');
+    check(await S(p, () => [state.pre.shocks, state.pre.adrenaline, state.recordStartedAt - state.startTime, !!state.specialCircs.drowning].join()) === '3,2,480000,true', 'E2E-04 and they are recorded with the pathway');
+    await S(p, () => { resetApp(); }); await press(p, '#pre-arrested-btn');
+    check(await p.inputValue('#pre-shocks') === '0', 'E2E-04 the next patient starts from 0');
+  });
+
+  await run('E2E-06', async () => {
+    const p = await fresh(), go = () => press(p, '#continue-from-pre-arrest-btn');
+    await press(p, '#pre-arrested-btn');
+    for (const [f, v] of [['cpr-ago', '180'], ['cycles', ''], ['shocks', '2.5'], ['adrenaline', '1e1'], ['amiodarone', '-1']]) await p.fill(`#pre-${f}`, v);
+    await go();
+    check(await S(p, () => state.startTime === null && state.currentStep === 'PRE_ARREST_INFO'), 'E2E-06 invalid handover numbers stop the record starting');
+    const marked = await S(p, () => [...document.querySelectorAll('.field-bad')].map(el => el.id).join());
+    check(marked === 'pre-cpr-ago,pre-shocks,pre-adrenaline,pre-amiodarone', 'E2E-06 each invalid box is marked, and a blank one is not', marked);
+    check(/whole numbers, 0 to 50 \(minutes: 0 to 120\)/.test(await text(p, '.field-error')) && await p.inputValue('#pre-shocks') === '2.5', 'E2E-06 the message says what is accepted, and what was typed is still there');
+    for (const [f, v] of [['cpr-ago', '120'], ['shocks', '50'], ['adrenaline', '10'], ['amiodarone', '']]) {
+      await go();
+      check(await S(p, () => state.startTime === null), `E2E-06 still stopped until ${f} is put right`);
+      await p.fill(`#pre-${f}`, v);
+    }
+    await go();
+    check(await S(p, () => [state.recordStartedAt - state.startTime, state.pre.cycles, state.pre.shocks, state.pre.adrenaline, state.pre.amiodarone].join()) === '7200000,0,50,10,0', 'E2E-06 valid numbers, limits included, are recorded exactly', await S(p, () => JSON.stringify(state.pre)));
+  });
+
+  await run('E2E-07', async () => {
+    const p = await fresh();
+    await press(p, '#start-arrest-btn'); await press(p, '[data-action="cpr-ago"][data-mins="5"]');
+    await S(p, () => { addLog('Note: Training event', { type: 'note' }); backTime(state.seq, 2); });
+    const elapsed = () => S(p, () => { const e = state.log.find(x => x.message === 'Note: Training event'); return tPlus(e.t); });
+    check(/^T\+03:0\d$/.test(await elapsed()), 'E2E-07 set-up: the note is timed after the entered start', await elapsed());
+    await press(p, '[data-action="cpr-ago"][data-mins="0"]');
+    check(/^T−01:5\d$/.test(await elapsed()), 'E2E-07 an event before the revised start is shown as before it, not at T+00:00', await elapsed());
+    const rec = await S(p, () => buildRecordText());
+    check(/T−01:5\d\s+Note: Training event/.test(rec) && rec.includes('T− = time before it') && /T−01:5\d/.test(await S(p, () => document.getElementById('log-list').textContent)), 'E2E-07 the Event Log and the copied record show it too');
+    check(await S(p, () => tPlus(state.startTime)) === 'T+00:00' && !(await S(p, () => { resetApp(); handleStartArrest(); return buildRecordText(); })).includes('T−'), 'E2E-07 other records are unchanged');
+  });
+
+  await run('E2E-08', async () => {
+    const p = await pea({ width: 690, height: 1000 }); // about the printable width of A4
+    const place = 'Simulation centre, emergency department, resuscitation room, training bay SEVEN';
+    await S(p, v => { window.print = () => {}; state.details.location = v; printRecord(); }, place);
+    await p.emulateMedia({ media: 'print' });
+    const shown = await S(p, v => [...document.querySelectorAll('.record-details *')].filter(el => el.offsetParent && !el.children.length && (el.value ?? el.textContent) === v).map(el => el.tagName === 'INPUT' ? el.scrollWidth <= el.clientWidth : el.getBoundingClientRect().right <= document.documentElement.clientWidth), place);
+    check(shown.length === 1 && shown[0], 'E2E-08 a long record detail is printed in full, once', JSON.stringify(shown));
+    await p.emulateMedia({ media: 'screen' }); await S(p, () => { openSummaryModal(); });
+    check(await p.isVisible('[data-detail="location"]') && await p.locator('.record-details .print-only:visible').count() === 0, 'E2E-08 on the screen the box is still the only copy');
+  });
+
+  await run('E2E-09', async () => {
+    const p = await pea(), draft = 'Test '.repeat(60) + 'FINAL LINE';
+    await p.fill('#custom-intervention-input', draft);
+    const q = await fresh({ ctx: p.context() });
+    check(await q.inputValue('#custom-intervention-input') === draft && await q.inputValue('#log-note-input') === draft, 'E2E-09 a long draft note is restored in full after a reload', (await q.inputValue('#log-note-input')).length);
+  });
+
+  await run('E2E-11', async () => {
+    const p = await pea({ touch: true }), blocked = [];
+    p.context().on('console', m => { if (/vibrate/.test(m.text())) blocked.push(m.text()); });
+    // Reopened with adrenaline due, so the app wants to buzz at once, before anyone has touched the page
+    const init = () => { window.__buzz = []; const real = navigator.vibrate.bind(navigator); navigator.vibrate = v => { window.__buzz.push(navigator.userActivation.hasBeenActive); return real(v); }; };
+    const q = await fresh({ ctx: p.context(), init });
+    await q.waitForTimeout(400);
+    check(blocked.length === 0, 'E2E-11 a restored record does not try to vibrate before the page is touched', blocked[0]);
+    await q.locator('#log-tab').click(); await S(q, () => { buzz(50); });
+    check(await S(q, () => window.__buzz.length > 0 && window.__buzz.every(Boolean)), 'E2E-11 vibration still works after a tap', await S(q, () => JSON.stringify(window.__buzz)));
   });
   await closeContexts();
 }

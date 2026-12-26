@@ -626,7 +626,9 @@
         const formatClock = ms => ms == null ? '--:--:--' : new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
         const formatDate = ms => ms == null ? '' : new Date(ms).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' });
         const elapsedAt = ms => state.startTime ? Math.max(0, Math.floor((ms - state.startTime) / 1000)) : 0;
-        const tPlus = ms => 'T+' + formatTime(elapsedAt(ms));
+        // An entry can precede the start when the start time is corrected later: shown as T−, not as T+00:00
+        const secsBeforeStart = ms => state.startTime ? Math.max(0, Math.floor((state.startTime - ms) / 1000)) : 0;
+        const tPlus = ms => secsBeforeStart(ms) ? 'T−' + formatTime(secsBeforeStart(ms)) : 'T+' + formatTime(elapsedAt(ms));
         const refreshIcons = () => { try { if (window.lucide) window.lucide.createIcons(); } catch (e) { /* icons are decorative */ } };
 
         const MODE_LABEL = { ADULT: 'Adult ALS', PAEDS: 'Paediatric PLS', NEO: 'Neonatal NLS' };
@@ -2132,6 +2134,9 @@
             ? `<div id="neo-results" class="text-sm text-pink-900 mt-3 p-2 bg-white rounded border border-pink-300 grid grid-cols-1 lg:grid-cols-2 gap-x-4 gap-y-1">${neoInfoLines().map(l => `<div>${esc(l)}</div>`).join('')}</div>`
             : '<div id="neo-results" class="hidden"></div>';
 
+        // Handover fields on "Already in arrest": id, label, highest value accepted
+        const PRE_FIELDS = [['pre-cpr-ago', 'CPR started (minutes ago)', 120], ['pre-cycles', 'Cycles Completed', 50], ['pre-shocks', 'Shocks Delivered', 50], ['pre-adrenaline', 'Adrenaline Doses', 50], ['pre-amiodarone', 'Amiodarone Doses', 50]];
+
         const renderGuidance = () => {
             let content = '';
             const mode = state.mode;
@@ -2218,16 +2223,18 @@
                     break;
                 }
 
-                case 'PRE_ARREST_INFO':
+                case 'PRE_ARREST_INFO': {
+                    // A redraw (choosing a special circumstance, for example) must not wipe what has been typed
+                    const typed = id => { const el = $(id); return el ? el.value : '0'; };
                     content = `
                         <div>
                             <h2 class="text-2xl font-bold text-slate-700 mb-1 text-center">Already in arrest: what has been done</h2>
                             <p class="text-sm text-slate-500 text-center mb-4">Optional – leave at 0 if unknown.</p>
                             <div class="space-y-4 text-slate-800 bg-slate-100 p-4 rounded-lg">
-                                ${[['pre-cpr-ago', 'CPR started (minutes ago)'], ['pre-cycles', 'Cycles Completed'], ['pre-shocks', 'Shocks Delivered'], ['pre-adrenaline', 'Adrenaline Doses'], ['pre-amiodarone', 'Amiodarone Doses']].map(([id, label]) => `
+                                ${PRE_FIELDS.map(([id, label, max]) => `
                                 <div class="flex items-center justify-between">
                                     <label for="${id}" class="font-medium">${label}:</label>
-                                    <input type="number" inputmode="numeric" id="${id}" min="0" max="${id === 'pre-cpr-ago' ? 120 : 50}" value="0" class="w-24 p-2 min-h-[44px] text-center border rounded-md shadow-sm">
+                                    <input type="number" inputmode="numeric" id="${id}" min="0" max="${max}" value="${esc(typed(id))}" class="w-24 p-2 min-h-[44px] text-center border rounded-md shadow-sm">
                                 </div>`).join('')}
                             </div>
                             <div class="mt-8 space-y-3">
@@ -2238,6 +2245,7 @@
                             </div>
                         </div>`;
                     break;
+                }
 
                 case 'NEO_AIRWAY':
                     content = `
@@ -2831,7 +2839,8 @@
         };
 
         // Vibration cue where the device supports it (Android phones; ignored elsewhere)
-        const buzz = (pattern) => { try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) { /* ignore */ } };
+        // Browsers block it, with a console error, until the page has been tapped (a record restored after a reload)
+        const buzz = (pattern) => { try { if (navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) navigator.vibrate(pattern); } catch (e) { /* ignore */ } };
 
         // Unanswered check: show the time overdue from 10 s, repeat the cue every 20 s (for up to 10 minutes)
         const OVERDUE_SHOW_SECS = 10, OVERDUE_REPEAT_SECS = 20;
@@ -2904,7 +2913,7 @@
         const weightLog = () => {
             if (state.patientWeight) addLog(`Weight: ${state.patientWeight} kg (${state.weightSource || 'entered'})`);
             activeCircs().forEach(sc => addLog(`Special circumstance pathway started: ${sc.name} (chosen before the start)`));
-            if (hypoBand()) addLog(state.hypo.temp !== null ? `Hypothermia: core temperature ${state.hypo.temp} °C – ${HYPO_RULE[state.hypo.band]}` : `Hypothermia: temperature not measured, estimated ${HYPO_BAND_LABEL[state.hypo.band]} – ${HYPO_RULE[state.hypo.band]}`, { type: 'intervention', key: 'temp' });
+            if (hypoBand()) addLog(state.hypo.temp !== null ? `Hypothermia: core temperature ${state.hypo.temp} °C – ${HYPO_RULE[state.hypo.band]}` : `Hypothermia: temperature not measured, estimated ${HYPO_BAND_LABEL[state.hypo.band]} – ${HYPO_RULE[state.hypo.band]}`, { type: 'intervention', key: 'temp', hypo: { band: state.hypo.band, temp: state.hypo.temp } });
             if (state.mode === 'ADULT' && state.pathWeight && activeCircs().some(sc => sc.weight)) addLog(`Weight for pathway doses: ${state.pathWeight} kg (entered)`, { type: 'weight' });
         };
 
@@ -2942,6 +2951,7 @@
             if (state.mode !== 'PAEDS' || state.startTime) return;
             const wIn = $('input-weight'), aIn = $('input-age');
             if (wIn && wIn.value.trim() !== '' && numIn(wIn.value) !== state.patientWeight) updatePaedsCalc(wIn.value, 'weight');
+            dropClearedAge(true);
             if (aIn && aIn.value.trim() !== '' && numIn(aIn.value) !== state.patientAge) updatePaedsCalc(aIn.value, 'age');
         };
 
@@ -2988,9 +2998,16 @@
         };
 
         const handleContinueFromPreArrest = () => {
-            const num = id => Math.max(0, Math.min(50, parseInt($(id).value, 10) || 0));
+            // A value that is not a whole number in range is refused, not changed to another number. Blank counts as 0.
+            const bad = PRE_FIELDS.filter(([id, , max]) => { const el = $(id), v = el.value.trim(); return el.validity.badInput || (v !== '' && !(/^\d+$/.test(v) && Number(v) <= max)); });
+            if (bad.length) {
+                invalid('Check the red boxes: whole numbers, 0 to 50 (minutes: 0 to 120)', bad[0][0]);
+                bad.forEach(([id]) => $(id).classList.add('field-bad'));
+                return;
+            }
+            const num = id => parseInt($(id).value, 10) || 0;
             const cycles = num('pre-cycles'), shocks = num('pre-shocks'), adrenaline = num('pre-adrenaline'), amiodarone = num('pre-amiodarone');
-            const ago = Math.max(0, Math.min(120, parseInt(($('pre-cpr-ago') || {}).value, 10) || 0));
+            const ago = num('pre-cpr-ago');
             beginEpisode();
             addLog(`${MODE_LABEL[state.mode]}: patient arrived in arrest`);
             if (ago) {
@@ -3332,7 +3349,12 @@
         // showed 200 in the box while the arrest started on doses for 20 kg.
         const dropStartWeight = (what, quiet) => {
             if (state.startTime) return;
-            if (what === 'age') state.patientAge = null;
+            if (what === 'age') {
+                state.patientAge = null;
+                // The estimate filled in from that age goes too, or it would be read back as a weight the user entered
+                const wIn = $('input-weight');
+                if (wIn && /^estimated/.test(state.weightSource || '') && numIn(wIn.value) === state.patientWeight) wIn.value = '';
+            }
             if (what !== 'age' || /^estimated/.test(state.weightSource || '')) { state.patientWeight = 0; state.weightSource = null; }
             state.wetflag = state.mode === 'PAEDS' && state.patientWeight ? paedsDoses(state.patientWeight, state.patientAge) : null;
             if (quiet) return;
@@ -3340,11 +3362,16 @@
             if (res) res.outerHTML = wetflagResultsHtml();
             if (neo) neo.outerHTML = neoResultsHtml();
         };
+        // An age that has been cleared on the start screen is gone, with any weight estimated from it
+        const dropClearedAge = (quiet) => {
+            const aIn = $('input-age');
+            if (aIn && aIn.value.trim() === '' && state.patientAge !== null) dropStartWeight('age', quiet);
+        };
         window.updatePaedsCalc = (val, type, quiet = false) => {
             const before = state.patientWeight, beforeSource = state.weightSource;
             if (type === 'age') {
                 const a = Math.round(numIn(val) * 100) / 100; // nearest hundredth of a year
-                if (isNaN(a) || a < 0 || a > 18) { dropStartWeight('age', quiet); invalid('Enter an age between 0 and 18 years', null, quiet); return; }
+                if (isNaN(a) || a < 0 || a > 18) { dropStartWeight('age', quiet); invalid('Enter an age between 0 and 18 years', 'input-age', quiet); return; }
                 state.patientAge = a;
                 const wIn = $('input-weight');
                 // An actual weight that has been typed in stays: the age is then only used for the tube size
@@ -3372,7 +3399,7 @@
                     state.patientWeight = +estimateWeightFromAge(state.patientAge).toFixed(1);
                     state.weightSource = state.patientAge > WEIGHT_FORMULA_MAX_AGE ? 'estimated from age – RCUK chart stops at 14 years' : 'estimated from age';
                 } else {
-                    if (isNaN(w) || w < 0.5 || w > 150) { dropStartWeight('weight', quiet); invalid('Enter a weight between 0.5 and 150 kg', null, quiet); return; }
+                    if (isNaN(w) || w < 0.5 || w > 150) { dropStartWeight('weight', quiet); invalid('Enter a weight between 0.5 and 150 kg', 'input-weight', quiet); return; }
                     state.patientWeight = +w.toFixed(1);
                     state.weightSource = 'entered';
                 }
@@ -3474,7 +3501,7 @@
                 const v = state.details[key] || '';
                 const input = type === 'select'
                     ? `<select data-detail="${key}" class="w-full p-1.5 min-h-[44px] lg:min-h-0 border border-slate-300 rounded text-sm">${WITNESSED_OPTIONS.map(o => `<option value="${o}" ${o === v ? 'selected' : ''}>${o || '—'}</option>`).join('')}</select>`
-                    : `<input data-detail="${key}" type="${type}" value="${esc(v)}" class="w-full p-1.5 min-h-[44px] lg:min-h-0 border border-slate-300 rounded text-sm">`;
+                    : `<input data-detail="${key}" type="${type}" value="${esc(v)}" class="${type === 'text' ? 'no-print ' : ''}w-full p-1.5 min-h-[44px] lg:min-h-0 border border-slate-300 rounded text-sm">${type === 'text' ? `<span class="print-only break-words text-sm text-slate-800">${esc(v)}</span>` : ''}`; // a text box cannot wrap, so print shows its text instead
                 return `<label class="text-xs text-slate-500 block">${label}${input}</label>`;
             }).join('');
 
@@ -3496,7 +3523,7 @@
                     <div class="bg-slate-50 p-3 rounded border border-slate-200">
                         <p class="text-xs text-slate-500 uppercase font-bold">${state.mode === 'NEO' ? 'Duration of resuscitation' : 'Time in Arrest'}</p>
                         <p class="text-lg font-mono font-bold text-slate-800">${formatTime(arrestSeconds(now))}</p>
-                        <p class="text-[11px] text-slate-500 leading-tight">${state.roscTimes.length ? 'Time in ROSC not counted. ' : ''}T+ in the tables = time since ${state.startEntered ? 'CPR started (entered time)' : 'the start'}${state.roscTimes.length ? ' (includes time in ROSC)' : ''}.</p>
+                        <p class="text-[11px] text-slate-500 leading-tight">${state.roscTimes.length ? 'Time in ROSC not counted. ' : ''}T+ in the tables = time since ${state.startEntered ? 'CPR started (entered time)' : 'the start'}${state.roscTimes.length ? ' (includes time in ROSC)' : ''}.${state.log.some(e => secsBeforeStart(e.t)) ? ' T− = time before it.' : ''}</p>
                     </div>
                 </div>
                 <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-sm">
@@ -3558,7 +3585,7 @@
             L.push(`Protocol: ${MODE_LABEL[state.mode]}`);
             L.push(`Outcome: ${outcomeLabel()}`);
             L.push(`${state.mode === 'NEO' ? 'Duration of resuscitation' : 'Time in arrest'}: ${formatTime(arrestSeconds())}${state.roscTimes.length ? ' (time in ROSC not counted)' : ''}`);
-            L.push((state.startEntered ? 'T+ = time since CPR started (entered time)' : 'T+ = time since the start of the record') + (state.roscTimes.length ? ' (includes time in ROSC)' : ''));
+            L.push((state.startEntered ? 'T+ = time since CPR started (entered time)' : 'T+ = time since the start of the record') + (state.roscTimes.length ? ' (includes time in ROSC)' : '') + (state.log.some(e => secsBeforeStart(e.t)) ? '; T− = time before it' : ''));
             L.push(`${state.mode === 'NEO' ? 'First HR assessment' : 'Initial rhythm'}: ${initialRhythm() || 'not recorded'}`);
             L.push(`Cycles: ${state.cycleCount} | Shocks: ${state.counts.shocks}${state.pre && (state.pre.cycles || state.pre.shocks) ? ` (${state.pre.cycles} cycles / ${state.pre.shocks} shocks before arrival)` : ''}`);
             L.push('', 'TIMELINE');
@@ -3817,7 +3844,14 @@
             if (!b || !b.dataset.action) return;
             switch (b.dataset.action) {
                 case 'protocol': setProtocol(b.dataset.mode); break;
-                case 'calc-age': updatePaedsCalc($('input-age').value, 'age'); break;
+                case 'calc-age': {
+                    dropClearedAge();
+                    // A weight on its own is enough: the age is only asked for when both boxes are empty
+                    const w = $('input-weight').value;
+                    if ($('input-age').value.trim() === '' && w.trim() !== '') updatePaedsCalc(w, 'weight');
+                    else updatePaedsCalc($('input-age').value, 'age');
+                    break;
+                }
                 case 'start': handleStartArrest(); break;
                 case 'pre-arrived': readStartInputs(); state.currentStep = 'PRE_ARREST_INFO'; updateUI(); break;
                 case 'pre-back': state.currentStep = 'START'; updateUI(); break;
@@ -3884,18 +3918,23 @@
                     break;
                 case 'offer-dismiss': pathOffer = null; renderGuidance(); break;
                 case 'resume-saved': refreshPending(); if (pendingRestore) restoreSaved(false); else renderGuidance(); break;
-                case 'discard-saved':
+                case 'discard-saved': {
+                    const target = pendingRestore; // the record named on the screen: only that one may be deleted
                     showDialog({
                         title: 'Delete this record?',
                         message: `It will be removed from this device for good.${pendingRestore ? exportNote(pendingRestore) : ''}`,
                         buttons: [{ label: 'Delete record', value: true, cls: 'bg-red-600 hover:bg-red-700 text-white' }, { label: 'Cancel', value: false }]
                     }).then(ok => {
                         if (!ok) return;
-                        pendingRestore = null;
-                        try { _storage.removeItem(STORAGE_KEY); } catch (err) { /* ignore */ }
+                        refreshPending(); // another tab may have stored a different or newer record while this was open
+                        if (target && pendingRestore && pendingRestore.startTime === target.startTime && (pendingRestore.saveId || '') === (target.saveId || '')) {
+                            pendingRestore = null;
+                            try { _storage.removeItem(STORAGE_KEY); } catch (err) { /* ignore */ }
+                        } else showToast('Nothing deleted: the saved record was changed in another tab. Check the records shown here.');
                         renderGuidance();
                     });
                     break;
+                }
                 case 'open-archived': {
                     const list = loadArchive(), rec = list.find(x => String(x.startTime) === b.dataset.start);
                     if (!rec || state.startTime) break;
@@ -3954,6 +3993,7 @@
         }, true);
         guidanceContent.addEventListener('change', (e) => {
             const quiet = performance.now() - startPressAt < 1000;
+            if (e.target.id === 'input-age') dropClearedAge(quiet);
             if (e.target.id === 'input-weight') updatePaedsCalc(e.target.value, 'weight', quiet);
             if (e.target.id === 'input-neo-weight') updateNeoWeight(e.target.value, quiet);
         });
@@ -4137,7 +4177,7 @@
         // A draft that looks like a patient identifier is never stored: it stays in the box only
         noteInputs.forEach(inp => inp.addEventListener('input', () => {
             noteInputs.forEach(other => { if (other !== inp) other.value = inp.value; });
-            state.noteDraft = looksLikeIdentifier(inp.value) ? '' : inp.value.slice(0, 300);
+            state.noteDraft = looksLikeIdentifier(inp.value) ? '' : inp.value;
             save();
         }));
         $('add-intervention-btn').addEventListener('click', () => addCustomNote());
@@ -4396,9 +4436,28 @@
             addLog(`${sc.name}: ${what}${st.repeat ? ` (${times.length + 1} of up to ${st.repeat})` : ''}`, { type: 'intervention', key: pathStepKey(cid, sid) });
             afterPathChange();
         };
+        // The temperature action is ticked by hand or by entering a temperature. Its undo withdraws the latest of those
+        // entries, measurement included, so the log, the tick and the rules in use always agree. An earlier one still stands.
+        const undoTemp = (cid, times) => {
+            const measured = `${circById(cid).name}: core temperature`;
+            const standing = state.log.filter(e => !e.voided && (e.key === pathStepKey(cid, 'temp') || (e.key === 'temp' && String(e.message).startsWith(measured))));
+            const last = standing.pop(), kept = standing.pop();
+            if (!last) return false;
+            last.voided = true;
+            if (cid === 'hypothermia' && last.key === 'temp') {
+                const e = state.log.filter(x => x.key === 'temp' && !x.voided && x.hypo && HYPO_RULE[x.hypo.band]).pop();
+                state.hypo = e ? { band: e.hypo.band, temp: Number.isFinite(e.hypo.temp) ? e.hypo.temp : null, t: e.t } : null;
+            }
+            state.pathSteps[cid].temp = kept ? [Math.min(times[0], kept.t)] : [];
+            addLog(`Correction: ${last.message} – entered in error`, { type: 'correction' });
+            if (kept) showToast('Latest temperature entry withdrawn: the one before it still stands');
+            afterPathChange();
+            return true;
+        };
         window.untickStep = (cid, sid) => {
             const times = stepTimes(cid, sid);
             if (!times.length || !state.isArrestActive) return;
+            if (sid === 'temp' && undoTemp(cid, times)) return;
             state.pathSteps[cid][sid] = times.slice(0, -1);
             const voided = voidLast(pathStepKey(cid, sid));
             addLog(`Correction: ${voided ? voided.message : sid} – entered in error`, { type: 'correction' });
@@ -4415,7 +4474,7 @@
             if (cid === 'hypothermia') {
                 const band = hypoBandFor(temp);
                 state.hypo = { band, temp, t: Date.now() };
-                if (state.startTime) addLog(`Hypothermia: core temperature ${temp} °C – ${HYPO_RULE[band]}`, { type: 'intervention', key: 'temp' });
+                if (state.startTime) addLog(`Hypothermia: core temperature ${temp} °C – ${HYPO_RULE[band]}`, { type: 'intervention', key: 'temp', hypo: { band, temp } });
             } else if (state.startTime) {
                 addLog(`${circById(cid).name}: core temperature ${temp} °C`, { type: 'intervention', key: 'temp' });
             }
@@ -4428,7 +4487,7 @@
         window.setHypoEstimate = (band) => {
             if (!HYPO_RULE[band]) return;
             state.hypo = { band, temp: null, t: Date.now() };
-            if (state.startTime) addLog(`Hypothermia: temperature not measured, estimated ${HYPO_BAND_LABEL[band]} – ${HYPO_RULE[band]}`, { type: 'intervention', key: 'temp' });
+            if (state.startTime) addLog(`Hypothermia: temperature not measured, estimated ${HYPO_BAND_LABEL[band]} – ${HYPO_RULE[band]}`, { type: 'intervention', key: 'temp', hypo: { band, temp: null } });
             afterPathChange();
         };
         // Adult weight for the weight-based pathway doses (lipid emulsion, dantrolene, reduced adrenaline)

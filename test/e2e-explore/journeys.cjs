@@ -1,0 +1,447 @@
+const { execFileSync } = require('node:child_process');
+const start = '#start-arrest-btn', child = '[data-mode="PAEDS"]', neo = '[data-mode="NEO"]';
+const log = '#log-tab', guide = '#guidance-tab', special = '#special-circs-tab';
+const first = '#rhythm-pea-btn', note = '#log-note-input:visible, #custom-intervention-input:visible', summary = '#view-summary-btn';
+const addNote = '#log-note-add:visible, #add-intervention-btn:visible';
+const list = '#log-list', pre = '#pre-arrested-btn', submit = '#continue-from-pre-arrest-btn';
+const age = '#input-age', weight = '#input-weight', calc = '[data-action="calc-age"]';
+const patient = '#patient-info-display', editor = '#weight-change-open';
+const temp = '[data-temp-input="hypothermia"]', setTemp = '[data-temp-set="hypothermia"]';
+const hypo = 'button[data-circ="hypothermia"]', end = '#end-arrest-btn';
+const draft = 'Test '.repeat(60) + 'FINAL LINE';
+
+exports.handover = async ({ hit, fill, read, see, obs, shot, assert, loc }) => {
+  await hit(pre);
+  await hit('[data-action="pre-back"]');
+  await see(start);
+  await hit(pre);
+  for (const [field, value] of Object.entries({ 'cpr-ago': '180', cycles: '', shocks: '2.5',
+    adrenaline: '1e1', amiodarone: '-1' })) await fill('#pre-' + field, value);
+  obs('browserValid', await loc('#pre-shocks').evaluate(el => el.checkValidity()));
+  await shot('handover-input');
+  await hit(submit);
+  await see(first);
+  await hit(log);
+  obs('record', await read(list));
+  await shot('handover-result', undefined, list);
+  assert.match(await read(list), /patient arrived/i);
+};
+
+exports.weightOnly = async ({ hit, fill, read, obs, shot, loc }) => {
+  await hit(child);
+  await fill(weight, '18');
+  await hit(calc);
+  obs('weight', await loc(weight).inputValue());
+  obs('error', await loc('.field-error').allTextContents());
+  obs('weightFlagged', await loc(weight).evaluate(e => e.classList.contains('field-bad')));
+  await shot('weight-only', undefined, weight);
+  await hit(start);
+  obs('reference', (await read(patient)).split('Energy:')[0]);
+};
+
+exports.ageCleared = async ({ hit, fill, read, obs, shot, loc }) => {
+  await hit(child);
+  await fill(age, '4');
+  await hit(calc);
+  obs('calculatedKg', await loc(weight).inputValue());
+  await fill(age, '');
+  await shot('age-empty', undefined, age);
+  await hit(start);
+  obs('reference', (await read(patient)).split('Energy:')[0]);
+  await shot('age-restored', undefined, patient);
+};
+
+exports.invalidAge = async ({ hit, fill, read, obs, shot, loc }) => {
+  await hit(child);
+  await fill(age, '4');
+  await hit(calc);
+  obs('estimate', await loc(weight).inputValue());
+  await shot('age-estimate', undefined, age);
+  await fill(age, '44');
+  await hit(calc);
+  obs('remainingWeight', await loc(weight).inputValue());
+  await shot('age-rejected', undefined, age);
+  await hit(start);
+  obs('reference', (await read(patient)).split('Energy:')[0]);
+  await hit(log);
+  obs('log', await read(list));
+  await shot('estimate-source', undefined, list);
+};
+
+exports.prePathway = async ({ hit, fill, read, loc, obs, shot }) => {
+  await hit(pre);
+  await fill('#pre-cpr-ago', '8');
+  await fill('#pre-shocks', '3');
+  await fill('#pre-adrenaline', '2');
+  await shot('path-before', undefined, '#pre-shocks');
+  await hit(special);
+  await hit('button[data-circ="drowning"]');
+  await hit('[data-circ-back]');
+  for (const f of ['cpr-ago', 'shocks', 'adrenaline']) obs(f, await loc('#pre-' + f).inputValue());
+  await shot('path-after', undefined, '#pre-shocks');
+  await hit(submit);
+  await hit(log);
+  obs('log', await read(list));
+  await shot('path-log', undefined, list);
+};
+
+exports.timeCorrection = async ({ hit, fill, dialog, read, obs, shot, p }) => {
+  await hit(start);
+  await hit('[data-mins="5"]');
+  await hit(log);
+  await fill(note, 'Training event');
+  await hit(addNote);
+  await hit('[data-earlier]');
+  await dialog(/^2 min$/);
+  obs('before', await read(list));
+  await shot('time-before', p, list);
+  await hit(guide);
+  await hit('[data-mins="0"]');
+  await hit(log);
+  obs('after', await read(list));
+  await shot('time-after', p, list);
+};
+
+exports.stacked = async ({ hit, see, read, assert, dialog, close, p }) => {
+  await p.clock.install();
+  await hit('#start-circs-btn');
+  await hit('button[data-circ="cath-lab"]');
+  await hit('[data-circ-back]');
+  await hit(start);
+  await hit('#rhythm-vf-btn');
+  await hit('#deliver-shock-btn');
+  await hit('#stack-shock-btn');
+  await hit('#stack-shock-btn');
+  await see('#considerations');
+  await hit(summary);
+  await p.clock.fastForward(121000);
+  await see(first);
+  await p.clock.fastForward(800);
+  await hit(first);
+  await see('#considerations');
+  await hit(end);
+  await dialog('Handed over');
+  assert.match(await read('#summary-content'), /Shock 3 delivered/);
+  await close();
+  await hit('[data-action="undo-end"]');
+  await see(first);
+};
+
+exports.printDetail = async ({ hit, fill, assert, obs, loc, shot, printShot }) => {
+  await hit(start);
+  await hit(summary);
+  await hit('#summary-content details summary');
+  const location = 'Simulation centre, emergency department, resuscitation room, training bay SEVEN';
+  await fill('[data-detail="location"]', location);
+  await loc('[data-detail="location"]').press('End');
+  await shot('location-input', undefined, '[data-detail="location"]');
+  await hit('#summary-modal [onclick="printRecord()"]');
+  assert.equal(await loc('[data-detail="location"]').inputValue(), location);
+  const pdf = await printShot('location-print');
+  const printed = execFileSync('pdftotext', ['-layout', '-', '-'], { input: pdf, encoding: 'utf8' });
+  obs('printedStart', printed.includes('Simulation'));
+  obs('printedEnd', printed.includes('SEVEN'));
+};
+
+exports.temperature = async ({ hit, fill, read, obs, shot, assert, loc, p }) => {
+  await hit(start);
+  await hit(special);
+  await hit(hypo);
+  await fill(temp, '32,5');
+  await hit(setTemp);
+  await shot('temp-set', p, setTemp);
+  await hit('[data-step-undo="temp"]');
+  obs('status', (await read('div[data-circ="hypothermia"]')).split('Set temperature')[0]);
+  obs('unticked', await loc('[data-step="temp"]').isEnabled());
+  await shot('temp-undone', p, setTemp);
+  await hit(log);
+  obs('log', await read(list));
+  await shot('temp-log', p, list);
+  await p.reload();
+  await hit(summary);
+  obs('record', (await read('#summary-circs')).slice(0, 105));
+  await shot('temp-record', p, '#summary-circs');
+  await hit('#summary-modal [aria-label="Close"]');
+  await hit(special);
+  for (const t of ['', 'abc']) {
+    await fill(temp, t);
+    await hit(setTemp);
+    assert.match(await read('#toast-text'), /temperature/);
+  }
+};
+
+exports.draft = async ({ hit, fill, loc, p, shot, obs, assert }) => {
+  await hit(start);
+  await hit(log);
+  await fill(note, draft);
+  const check = async label => {
+    await loc(note).press('End');
+    const value = await loc(note).inputValue();
+    obs(label, { length: value.length, tail: value.slice(-10) });
+    await shot('draft-' + label, p, note);
+  };
+  await check('before');
+  await p.reload();
+  await hit(log);
+  await check('after');
+  assert.ok(draft.startsWith(await loc(note).inputValue()));
+};
+
+exports.staleClear = async ({ p, ctx, origin, hit, see, dialog, shot, obs, fill, assert, close }) => {
+  await hit(start);
+  await hit(end);
+  await dialog('Resuscitation stopped');
+  await close();
+  const b = await ctx.newPage();
+  await b.goto(origin);
+  await b.locator('[data-action="discard-saved"]').waitFor();
+  await shot('clear-target', b);
+  await hit(b.locator('[data-action="discard-saved"]'));
+  await shot('clear-prompt', b);
+  await p.bringToFront();
+  await hit('#reset-app-btn');
+  await dialog('Close record');
+  await hit(child);
+  await hit(start);
+  await hit(log);
+  await fill(note, 'Second training event');
+  await hit(addNote);
+  await p.reload();
+  await hit(log);
+  assert.match(await p.locator(list).innerText(), /Second training event/);
+  await shot('second-saved', p, list);
+  await b.bringToFront();
+  await hit(b.locator('#app-dialog-buttons button').filter({ hasText: 'Delete record' }));
+  await b.close();
+  await p.bringToFront();
+  await p.reload();
+  await see('#protocol-badge');
+  if (await p.locator('#earlier-records summary').isVisible()) await hit('#earlier-records summary');
+  obs('after', { start: await p.locator(start).isVisible(), earlier: await p.locator('#earlier-records').allInnerTexts(),
+    childNote: (await p.locator(list).textContent()).includes('Second training event') });
+  await shot('clear-result');
+};
+
+exports.practice = async ({ p, hit, see, read, assert, dialog, loc }) => {
+  await hit('[data-action="about"]');
+  await see('#app-dialog');
+  await dialog('Close');
+  await hit('#practice-btn');
+  await hit(start);
+  await see('#practice-line');
+  await hit(first);
+  await hit(summary);
+  assert.match(await read('#summary-content'), /PRACTICE/);
+  await p.reload();
+  await see(start);
+  assert.equal(await loc('[data-action="resume-saved"],#earlier-records').count(), 0);
+};
+
+exports.corrections = async ({ p, hit, see, fill, read, assert, dialog, loc, ctx, origin, goOffline, phone }) => {
+  await hit(child);
+  await hit(start);
+  if (phone) await hit('#bar-adrenaline');
+  await hit('#paeds-drug-weight');
+  await fill('#paeds-drug-weight', '17');
+  await hit('#paeds-weight-set');
+  assert.match(await read(patient), /17 kg/);
+  if (phone && await loc('#sheet-close').isVisible()) await hit('#sheet-close');
+  await hit('[data-mins="5"]');
+  await hit(log);
+  await fill(note, 'Simulation date 01/01/2099');
+  await hit(addNote);
+  await dialog('Change the note');
+  assert.doesNotMatch(await read(list), /2099/);
+  await fill(note, 'Test only');
+  await hit(addNote);
+  await hit('[data-earlier]');
+  await dialog(/^1 min$/);
+  await hit('[data-void-note]');
+  await dialog('Remove the text');
+  assert.doesNotMatch(await read(list), /Test only/);
+  if (phone) await hit('[data-quick-note]:visible');
+  else { await fill(note, 'Second note'); await hit(addNote); }
+  await see('[data-void-note]');
+  await goOffline(true);
+  await p.close();
+  const fresh = await ctx.newPage();
+  const response = await fresh.goto(origin + '/index.html');
+  assert.ok(response.fromServiceWorker());
+  await hit(fresh.locator(log));
+  const text = await fresh.locator(list).innerText();
+  assert.match(text, /text removed/i);
+  assert.doesNotMatch(text, /Test only|2099/);
+  assert.equal(await fresh.locator('[data-void-note]').count(), 1);
+  await goOffline(false);
+};
+
+exports.navigation = async ({ p, hit, fill, see, assert, read, goOffline, obs, loc }) => {
+  await hit('#sound-btn');
+  await hit(pre);
+  await fill('#pre-cpr-ago', '5');
+  await fill('#pre-cycles', '2');
+  await fill('#pre-shocks', '1');
+  await fill('#pre-adrenaline', '1');
+  await fill('#pre-amiodarone', '');
+  await hit(submit);
+  await hit(first);
+  await see('#mute-chip');
+  await hit(log);
+  assert.match(await read(list), /2 cycles completed/);
+  assert.match(await read(list), /1 shocks delivered/);
+  await fill(note, 'Saved event');
+  await hit(addNote);
+  await p.goBack();
+  await see('a');
+  await p.goForward();
+  await see('#considerations');
+  await hit(log);
+  assert.match(await read(list), /Saved event/);
+  await fill(note, 'Short draft');
+  await goOffline(true);
+  const response = await p.reload();
+  obs('offline', { serviceWorker: response.fromServiceWorker(), online: await p.evaluate(() => navigator.onLine) });
+  assert.ok(response.fromServiceWorker());
+  await see('#mute-chip');
+  await hit(log);
+  assert.equal(await loc(note).inputValue(), 'Short draft');
+  await hit(addNote);
+  await hit(guide);
+  await hit('#manual-check-btn');
+  await hit('#rhythm-asys-btn');
+  await goOffline(false);
+  await p.reload();
+  await hit(log);
+  assert.match(await read(list), /Short draft/);
+  assert.match(await read(list), /Asystole/i);
+};
+
+exports.paediatric = async ({ hit, fill, see, read, assert, phone, dialog, loc, p, shot }) => {
+  await hit(child);
+  await fill(age, '22');
+  await hit(calc);
+  await see('.field-error');
+  await fill(age, '6');
+  await hit(calc);
+  await fill(weight, '21,5');
+  await hit(start);
+  assert.match(await read(patient), /21.5 kg .*Age: 6 yr/);
+  if (phone) { await hit('#wetflag-strip'); await dialog('Close'); }
+  await hit('#rhythm-brady-btn');
+  await hit(editor);
+  await fill('#weight-change-input', '200');
+  await hit('#weight-change-set');
+  await see('.field-error');
+  await fill('#weight-change-input', '22');
+  await hit('#weight-change-set');
+  await p.reload();
+  assert.match(await read(patient), /22 kg/);
+  await shot('pls-reload');
+  assert.equal(await loc('#special-circs-tab').isVisible(), true);
+};
+
+exports.newborn = async ({ hit, fill, see, read, assert, loc, p, phone, dialog }) => {
+  await p.clock.install();
+  await hit(neo);
+  await hit(start);
+  assert.match(await read(patient), /assumed/i);
+  assert.equal(await loc(special).isVisible(), false);
+  await hit('#neo-inflation-btn');
+  await hit('#neo-chest-btn');
+  await hit('#neo-inflation-btn');
+  await hit('#neo-hr-lt60-btn');
+  await see('#considerations');
+  await p.clock.fastForward(31000);
+  await see('#neo-hr-ge60-btn');
+  await p.clock.fastForward(750);
+  await hit('#neo-hr-ge60-btn');
+  await see('#considerations');
+  await hit(editor);
+  await fill('#weight-change-input', '2,75');
+  await hit('#weight-change-set');
+  assert.match(await read(patient), /2.75 kg/);
+  await hit(phone ? '#bar-rosc' : '#rosc-btn');
+  await hit(phone ? '#bar-end' : end);
+  await dialog('care handed over');
+  await see('#summary-modal');
+  assert.match(await read('#summary-content'), /2.75 kg/);
+};
+
+exports.adult = async ({ hit, fill, read, see, assert, loc, p, phone, dialog, close, obs, shot }) => {
+  await hit(start);
+  await hit('#rhythm-pvt-btn');
+  await hit('[data-action="shock-back"]');
+  await hit('#rhythm-vf-btn');
+  await hit('[data-energy="200"]');
+  await hit('#deliver-shock-btn');
+  await see('#considerations');
+  await hit('#undo-btn');
+  await hit('#deliver-shock-btn');
+  await hit('#metronome-btn');
+  await hit('#metronome-btn');
+  await hit('#cycle-reset-btn');
+  await hit('#toast-action');
+  await hit(phone ? '#bar-adrenaline' : '#interventions-buttons-grid [data-drug="adrenaline"]');
+  await hit('#toast-action');
+  if (phone) await hit('#bar-more');
+  await hit('[data-intervention="access"]');
+  await hit('[data-intervention="airway_sga"]');
+  if (phone && await loc('#sheet-close').isVisible()) await hit('#sheet-close');
+  await hit(phone ? '[data-chip-cause]' : '[data-kind="likely"]');
+  if (await loc('#app-dialog').isVisible()) await hit('#app-dialog-buttons button:last-child');
+  await hit(phone ? '[data-chip-cause]' : '[data-kind="treated"]');
+  await hit(special);
+  await hit('button[data-circ="drowning"]');
+  await hit('div[data-circ="drowning"] [data-step]');
+  await see('[data-step-undo]');
+  await hit('[data-circ-back]');
+  await hit(log);
+  const before = await read(list);
+  await fill(note, '   ');
+  await hit(addNote);
+  assert.equal(await read(list), before);
+  await fill(note, 'Training <bay> & kit');
+  await loc(note).press('Enter');
+  assert.match(await read(list), /Training <bay> & kit/);
+  await fill('#handover-notes', 'Training handover');
+  await hit(guide);
+  const rosc = phone ? '#bar-rosc' : '#rosc-btn';
+  await hit(rosc);
+  await hit('#undo-btn');
+  await see('#considerations');
+  await hit(rosc);
+  await hit(phone ? '#bar-rearrest' : '#rearrest-btn');
+  await hit(first);
+  await hit(rosc);
+  await hit(phone ? '#bar-end' : end);
+  await dialog('Cancel');
+  await hit(phone ? '#bar-end' : end);
+  await dialog('care handed over');
+  await see('#summary-modal');
+  await hit('#summary-content details summary');
+  const bay = phone ? 'Training bay A' : 'Training bay B';
+  await fill('[data-detail="location"]', bay);
+  await fill('[data-detail="call2222"]', '12:03');
+  await loc('[data-detail="witnessed"]').selectOption({ index: 1 });
+  await hit('#copy-record-btn');
+  await p.waitForFunction(async value => (await navigator.clipboard.readText()).includes(value), bay);
+  const text = await p.evaluate(() => navigator.clipboard.readText());
+  for (const expected of [bay, '12:03', 'Training <bay> & kit', 'Training handover',
+    'Drowning', 'Re-arrest', 'ENTERED IN ERROR', 'Shocks: 1', 'Treated:']) assert.ok(text.includes(expected), expected);
+  await p.evaluate(() => window.addEventListener('beforeprint', () => { window.printStarted = true; }));
+  await hit('#summary-modal [onclick="printRecord()"]');
+  obs('beforeprint', await p.evaluate(() => !!window.printStarted));
+  const pdf = await p.pdf({ format: 'A4' });
+  const printed = execFileSync('pdftotext', ['-layout', '-', '-'], { input: pdf, encoding: 'utf8' });
+  obs('printed', Object.fromEntries(['Training bay', 'Training handover', 'Full Event Log', 'Training <bay> & kit',
+    'Page 1 of', 'care handed over'].map(t => [t, printed.includes(t)])));
+  assert.match(printed, /Full Event Log/);
+  await close();
+  await hit('#reset-app-btn');
+  await dialog('Close record');
+  await hit('#earlier-records summary');
+  await hit('[data-action="open-archived"]');
+  await hit('[data-action="view-summary"]');
+  assert.equal(await loc('[data-detail="location"]').inputValue(), bay);
+  assert.match(await read('#summary-content'), /Training handover/);
+};
