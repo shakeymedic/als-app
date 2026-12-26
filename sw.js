@@ -3,13 +3,17 @@
 // always gets the latest version; the cached copy is only used when the network fails
 // or takes more than a few seconds. Fonts and libraries from other sites are served
 // from the cache and refreshed in the background.
-const CACHE = 'als-app-v5';
-const PRECACHE = [
+const CACHE_PREFIX = 'als-app-';
+const CACHE = CACHE_PREFIX + 'v6';
+// Without every one of these the app does not open offline, so a new version is not installed until all are stored
+const SHELL = [
   "./",
   "index.html",
   "vendor/inter.css",
   "vendor/tailwind.css",
-  "vendor/icons.js",
+  "vendor/icons.js"
+];
+const OPTIONAL = [
   "manifest.webmanifest",
   "sw-register.js",
   "icons/icon-192.png",
@@ -23,8 +27,10 @@ const NETWORK_TIMEOUT_MS = 4000;
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE)
-      .then((cache) => Promise.all(PRECACHE.map((url) =>
-        cache.add(new Request(url, { cache: 'no-cache' })).catch(() => {}))))
+      // If this fails the version already installed, and its cache, stay in use and the browser tries again later
+      .then((cache) => cache.addAll(SHELL.map((url) => new Request(url, { cache: 'no-cache' })))
+        .then(() => Promise.all(OPTIONAL.map((url) =>
+          cache.add(new Request(url, { cache: 'no-cache' })).catch(() => {})))))
       .then(() => self.skipWaiting())
   );
 });
@@ -32,7 +38,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -60,8 +66,8 @@ function networkFirst(event) {
       ]));
     }
   }).catch(() => {}));
-  const cached = () => caches.match(request, { ignoreSearch: request.mode === 'navigate' })
-    .then((hit) => hit || (request.mode === 'navigate' ? caches.match('./') : undefined));
+  const cached = () => caches.open(CACHE).then((cache) => cache.match(request, { ignoreSearch: request.mode === 'navigate' })
+    .then((hit) => hit || (request.mode === 'navigate' ? cache.match('./') : undefined)));
   return new Promise((resolve, reject) => {
     let settled = false;
     const finish = (fn, value) => { if (!settled) { settled = true; fn(value); } };
@@ -70,7 +76,9 @@ function networkFirst(event) {
     }, NETWORK_TIMEOUT_MS);
     network.then((response) => {
       clearTimeout(timer);
-      finish(resolve, response);
+      // The server answered with a fault of its own: a stored copy is better than an error page
+      if (response.status >= 500) cached().then((hit) => finish(resolve, hit || response), () => finish(resolve, response));
+      else finish(resolve, response);
     }, () => {
       clearTimeout(timer);
       cached().then((hit) => (hit ? finish(resolve, hit) : finish(reject, new Error('offline'))));

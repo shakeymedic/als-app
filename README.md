@@ -18,7 +18,8 @@ Always run `npm run build` after editing `index.html` and commit the regenerated
 ## Data on the device
 
 The current record is autosaved to the browser's local storage (so a reload or closed tab does not lose it) until
-**New Patient**; the last three closed records are then kept under "Earlier records". Saved records expire after 12 hours. No patient identifiers are requested by the app.
+**New Patient**; the last three closed records are then kept under "Earlier records". Saved records expire after 12 hours
+(an expired record is removed when the app is next opened). No patient identifiers are requested by the app.
 
 ## Countdown to each rhythm / pulse check
 
