@@ -775,7 +775,7 @@
                 paeds: () => [
                     [`Cardiac arrest with severe hypokalaemia (< 2.5 mmol/L): potassium ${kgDose(1, 'mmol', 30)} IV at 2 mmol/min for 10 min, then the rest of the dose (if needed) over 5–10 min.`, 'a'],
                     ['Repeat if necessary until the serum potassium is > 2.5 mmol/L.', 'r'],
-                    ['Concurrent hypomagnesaemia: consider magnesium sulphate 30–50 mg/kg IV.', 'a']
+                    ['Concurrent hypomagnesaemia: consider magnesium sulphate 30–50 mg/kg IV (max 2 g).', 'a']
                 ] },
             { id: 'hyperthermia', name: 'Hyperthermia (heat stroke)', group: 'Special causes', src: ['rcuk'], adultOnly: true, temp: true,
                 causes: ['Hypo/hyperthermia'],
@@ -1265,7 +1265,8 @@
                     while (this.next < c.currentTime + 0.15) {
                         // Quieter under the last 10 seconds of the countdown, so the spoken numbers are heard
                         audio.beep(1000, 0.03, this.next, state.isCprInProgress && state.cycleEndsAt && state.cycleEndsAt - Date.now() <= 10000 ? 0.1 : 0.3);
-                        this.next += 60 / this.bpm;
+                        // Newborn: 3 compressions to 1 inflation, 15 cycles every 30 s (RCUK NLS 2025) = 120 events a minute
+                        this.next += 60 / (state.mode === 'NEO' ? 120 : this.bpm);
                     }
                 }, 25);
                 return true;
