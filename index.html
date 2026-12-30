@@ -1184,7 +1184,8 @@
                         if (!AC) return null;
                         this.ctx = new AC();
                     }
-                    if (this.ctx.state === 'suspended') this.ctx.resume();
+                    // iOS puts the sound into 'interrupted' after a phone call or Siri: resume that too, not only 'suspended'
+                    if (this.ctx.state === 'suspended' || this.ctx.state === 'interrupted') this.ctx.resume();
                     return this.ctx;
                 } catch (e) { return null; }
             },
