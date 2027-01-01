@@ -1592,7 +1592,7 @@
         // it can be opened again from the start screen.
         const ARCHIVE_KEY = 'resus-assist-archive-v1', ARCHIVE_MAX = 3;
         // Keep in step with android/gradle.properties (resusVersionName); the tests check the two match
-        const APP_VERSION = '1.13';
+        const APP_VERSION = '1.14';
         const CONTENT_CHECKED = '25 December 2026';
         const validRecord = s => !!s && s.version === 2 && !!s.startTime && !!MODE_LABEL[s.mode] && Array.isArray(s.log);
         // Closed records are kept for 12 hours only: an expired one is removed from storage when the list is read
