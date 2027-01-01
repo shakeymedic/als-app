@@ -4224,11 +4224,12 @@
         logTab.addEventListener('click', () => setMainActiveTab(logTab));
         specialCircsTab.addEventListener('click', () => setMainActiveTab(specialCircsTab));
 
-        // Reversible causes on phones: one chip each in the guidance. Tap once = likely, again = treated, again = clear.
+        // Reversible causes on phones: one chip each in the guidance. One tap = treated, tap again = clear (Jake, 1 Jan 2027).
+        // "Likely" (which offers a special circumstance pathway) is set from the tick table on laptops or the Special circumstance tab.
         // They write to the same record (and the same log lines) as the tick table used on laptops.
         const causeChipsHtml = () => `
             <div id="cause-chips" class="lg:hidden mt-3 text-left bg-indigo-50 px-3 py-2 rounded-lg border border-indigo-200">
-                <p class="font-bold text-indigo-900 text-sm mb-1">Reversible causes <span class="font-normal">– tap: likely, tap again: treated</span></p>
+                <p class="font-bold text-indigo-900 text-sm mb-1">Reversible causes <span class="font-normal">– tap: treated, tap again: undo</span></p>
                 <div class="grid grid-cols-2 gap-1.5">${reversibleCauses.map(item => {
                     const t = state.reversiblesTreated[item.name], l = state.reversiblesLikely[item.name];
                     const cls = t ? 'bg-green-700 text-white border-green-800' : (l ? 'bg-red-100 text-red-900 border-red-500' : 'bg-white text-slate-700 border-slate-300');
@@ -4239,19 +4240,14 @@
             if (!reversibleCauses.some(c => c.name === name)) return;
             if (state.reversiblesTreated[name]) {
                 delete state.reversiblesTreated[name];
-                if (state.reversiblesLikely[name]) { delete state.reversiblesLikely[name]; addLog(`Likely cause deselected: ${name}`); }
                 addLog(`Cause un-ticked (treated): ${name}`);
-            } else if (state.reversiblesLikely[name]) {
+            } else {
                 state.reversiblesTreated[name] = true;
                 addLog(`Cause treated: ${name}`);
-            } else {
-                state.reversiblesLikely[name] = true;
-                addLog(`Likely cause identified: ${name}`);
-                offerPathwaysFor(name);
             }
-            const box = $('cause-chips');
-            if (box) box.outerHTML = causeChipsHtml();
             populateReversible();
+            if (causeTreatedClosesOffer(name)) renderGuidance();
+            else { const box = $('cause-chips'); if (box) box.outerHTML = causeChipsHtml(); }
         };
 
         // Fixed bar on phones during an arrest. Its drug buttons press the matching button in the drugs panel, so the
@@ -4370,6 +4366,7 @@
             if (e.target.dataset.kind === 'treated') {
                 if (checked) state.reversiblesTreated[name] = true; else delete state.reversiblesTreated[name];
                 addLog(checked ? `Cause treated: ${name}` : `Cause un-ticked (treated): ${name}`);
+                if (checked && causeTreatedClosesOffer(name)) renderGuidance();
             } else {
                 if (checked) state.reversiblesLikely[name] = true; else delete state.reversiblesLikely[name];
                 addLog(checked ? `Likely cause identified: ${name}` : `Likely cause deselected: ${name}`);
@@ -4629,7 +4626,14 @@
             renderGuidance();
         };
         let pathOffer = null;
+        // A cause marked treated no longer needs its pathway question: the strip closes (the pathways stay on the Special circumstance tab)
+        const causeTreatedClosesOffer = (name) => {
+            if (!pathOffer || pathOffer.cause !== name || !state.reversiblesTreated[name]) return false;
+            pathOffer = null;
+            return true;
+        };
         const pathOfferHtml = () => {
+            if (pathOffer && state.reversiblesTreated[pathOffer.cause]) pathOffer = null;
             if (!pathOffer || state.mode === 'NEO' || !state.isArrestActive || state.outcome !== 'ONGOING') return '';
             const options = pathOffer.ids.map(circById).filter(sc => sc && circAvailable(sc) && !state.specialCircs[sc.id]);
             if (!options.length) { pathOffer = null; return ''; }
