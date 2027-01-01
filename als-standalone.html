@@ -918,7 +918,7 @@
                 paeds: () => [
                     ['Treat reversible causes (HOTT: Hypotension, Oxygenation, Tension pneumothorax, cardiac Tamponade) first or alongside compressions and adrenaline.', 'r'],
                     ['Jaw thrust with minimal spinal movement; ventilate and intubate if competent.', 'a'],
-                    [`Stop external bleeding; fluid replacement with early blood products (haemorrhagic shock: minimise crystalloid boluses, max ${kgDose(20, 'ml')}).`, 'a'],
+                    [`Stop external bleeding; fluid replacement with early blood products (haemorrhagic shock: minimise crystalloid boluses, max ${kgDose(20, 'ml', 1000)}).`, 'a'],
                     [`Tranexamic acid ${kgRange(15, 20, 'mg', 1000)} IV over 10 min if transfusion needed.`, 'a'],
                     ['Bilateral thoracostomies.', 'a'],
                     ['Resuscitative thoracotomy (if competent) for tamponade.', 'a']
@@ -1104,8 +1104,11 @@
             let tube = null;
             if (hasAge) {
                 const a = Number(age), row = chartRow(a);
-                // Sizes from the RCUK chart; the oral depth (3 × uncuffed size by formula) is not from RCUK
-                tube = { uncuffed: row[2], cuffed: row[3], depth: a >= 1 ? ((a / 4 + 4) * 3).toFixed(1) : null };
+                // Sizes from the RCUK chart (adult sizes from 12 years: 7.0–7.5, then 7.0–8.0). The oral depth is not
+                // from RCUK: it is the APLS oral length, age/2 + 12 cm (also on the NHS Scotland paediatric intubation
+                // checklist). Until January 2027 this was 3 × the uncuffed size, which ran to 25.5 cm at 18 years,
+                // deeper than an adult tube sits; age/2 + 12 gives 18 cm at 12 and 21 cm at 18.
+                tube = { uncuffed: row[2], cuffed: row[3], depth: a >= 1 ? (a / 2 + 12).toFixed(1) : null };
             }
             return {
                 weight: +w.toFixed(1),
@@ -1187,7 +1190,7 @@
                 `Amiodarone: ${wf.amiodarone} mg (5 mg/kg${wf.amioCapped ? ', capped at 300 mg' : ''})${paedsAmio2(wf) < wf.amiodarone ? `; 2nd dose ${paedsAmio2(wf)} mg (max 150 mg)` : ''}`,
                 `Fluid bolus: ${wf.fluids} ml (10 ml/kg${wf.fluidsCapped ? `, capped at ${PAEDS_FLUID_MAX_ML} ml` : ''})`,
                 `Glucose 10%: ${wf.glucose} ml (2 ml/kg${wf.glucoseCapped ? `, capped at ${PAEDS_GLUCOSE_MAX_ML} ml` : ''})`,
-                wf.tube ? `ETT (RCUK chart): ${wf.tube.cuffed ? `cuffed ${wf.tube.cuffed}` : 'cuffed not listed under 1 month'}${wf.tube.uncuffed ? `${wf.tube.cuffed ? ',' : ';'} uncuffed ${wf.tube.uncuffed}` : ''} mm${wf.tube.depth ? `; ~${wf.tube.depth} cm at lips (formula, not RCUK)` : ''}` : 'ETT: enter age for tube size'
+                wf.tube ? `ETT (RCUK chart): ${wf.tube.cuffed ? `cuffed ${wf.tube.cuffed}` : 'cuffed not listed under 1 month'}${wf.tube.uncuffed ? `${wf.tube.cuffed ? ',' : ';'} uncuffed ${wf.tube.uncuffed}` : ''} mm${wf.tube.depth ? `; ~${wf.tube.depth} cm at lips (age/2 + 12, not RCUK)` : ''}` : 'ETT: enter age for tube size'
             ];
         };
         const neoInfoLines = () => {
