@@ -733,6 +733,10 @@ for (const file of FILES) {
     await q.check('input[data-cause="Toxins"][data-kind="likely"]');
     check(await q.isHidden('#app-dialog') && (await text(q, '#path-offer')).includes('Local anaesthetic toxicity'), 'likely cause "Toxins" offers the toxin pathways in a strip, with no dialog');
     check(await S(q, () => Object.keys(state.specialCircs).length) === 0, 'offered pathway is not started automatically');
+    await q.check('input[data-cause="Toxins"][data-kind="treated"]');
+    check(await q.locator('#path-offer').count() === 0, 'ticking the same cause treated closes the pathway question');
+    await q.uncheck('input[data-cause="Toxins"][data-kind="treated"]'); await q.uncheck('input[data-cause="Toxins"][data-kind="likely"]');
+    await q.check('input[data-cause="Toxins"][data-kind="likely"]');
     await q.click('#path-offer button:has-text("Toxins")');
     check(await S(q, () => !!state.specialCircs.toxins), 'chosen offer starts the pathway');
     const tox = await text(q, '[data-circ="toxins"]');
@@ -1025,10 +1029,9 @@ for (const file of FILES) {
     await q.waitForTimeout(600); await q.click('#bar-adrenaline');
     check(await S(q, () => state.counts.adrenaline) === 1 && (await log(q)).includes('Adrenaline 1 mg given') && (await text(q, '#bar-adrenaline')).includes('1'), 'bar: Adrenaline logs the same dose as the drug button and shows the count');
     await q.click('[data-chip-cause="Hypoxia"]');
-    if (await q.isVisible('#app-dialog')) { await q.waitForTimeout(600); await dialogChoose(q, 'No pathway'); } // a likely cause offers its pathway, as the tick table does
-    check(await S(q, () => !!state.reversiblesLikely.Hypoxia && !state.reversiblesTreated.Hypoxia) && (await log(q)).includes('Likely cause identified: Hypoxia'), 'cause chip: first tap records likely');
+    check(await q.isHidden('#app-dialog') && await S(q, () => !!state.reversiblesTreated.Hypoxia && !state.reversiblesLikely.Hypoxia) && (await log(q)).includes('Cause treated: Hypoxia') && (await text(q, '[data-chip-cause="Hypoxia"]')).includes('treated'), 'cause chip: one tap records treated');
     await q.waitForTimeout(600); await q.click('[data-chip-cause="Hypoxia"]');
-    check(await S(q, () => !!state.reversiblesTreated.Hypoxia) && (await log(q)).includes('Cause treated: Hypoxia') && (await text(q, '[data-chip-cause="Hypoxia"]')).includes('treated'), 'cause chip: second tap records treated');
+    check(await S(q, () => !state.reversiblesTreated.Hypoxia) && (await log(q)).includes('Cause un-ticked (treated): Hypoxia') && !(await text(q, '[data-chip-cause="Hypoxia"]')).includes('treated'), 'cause chip: second tap undoes treated');
     await q.waitForTimeout(600); await q.click('#bar-more'); await q.waitForTimeout(700);
     check(await S(q, () => { const r = document.querySelector('button[data-intervention="airway_ett"]').getBoundingClientRect(); return r.top > 0 && r.bottom < innerHeight - 84; }), 'bar: More brings the airway and drug buttons into view');
     await q.click('#bar-rosc');
@@ -1250,11 +1253,15 @@ for (const file of FILES) {
     q = await fresh({ width: 412, height: 915 });
     await q.click('#start-arrest-btn'); await q.click('#rhythm-pea-btn');
     await q.locator('#cause-chips button').first().click();
-    check(await q.isHidden('#app-dialog') , 'phone: tapping a cause chip opens no dialog');
-    if (await q.locator('#path-offer').count()) {
-      await q.click('#path-offer [data-action="offer-dismiss"]');
-      check(await q.locator('#path-offer').count() === 0, '"No pathway" removes the strip');
-    }
+    check(await q.isHidden('#app-dialog') && await q.locator('#path-offer').count() === 0, 'phone: tapping a cause chip opens no dialog and no pathway question');
+    // A pathway question already showing for a cause (ticked likely on a wider screen) closes when that cause is marked treated
+    await S(q, () => { state.reversiblesLikely.Hypovolaemia = true; offerPathwaysFor('Hypovolaemia'); });
+    check(await q.locator('#path-offer').count() === 1, 'phone: likely Hypovolaemia shows the pathway question');
+    await q.click('[data-chip-cause="Hypovolaemia"]');
+    check(await q.locator('#path-offer').count() === 0 && await S(q, () => !!state.reversiblesTreated.Hypovolaemia), 'phone: one tap on the chip marks it treated and closes the pathway question');
+    await S(q, () => { state.reversiblesLikely.Toxins = true; offerPathwaysFor('Toxins'); });
+    await q.click('#path-offer [data-action="offer-dismiss"]');
+    check(await q.locator('#path-offer').count() === 0, '"No pathway" removes the strip');
     check(q.errs.length === 0, 'no page errors (pathway strip)', q.errs.join(' | '));
 
     // Child with no weight: "Given" in the prompt still logs the dose
