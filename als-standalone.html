@@ -1038,12 +1038,12 @@
         const reversibleCauses = [
             { id: 'hypoxia', name: 'Hypoxia' },
             { id: 'hypovolaemia', name: 'Hypovolaemia' },
-            { id: 'hypo-hyperkalaemia', name: 'Hyper/hypokalaemia & metabolic' },
-            { id: 'hypothermia', name: 'Hypo/hyperthermia' },
-            { id: 'thrombosis', name: 'Thrombosis (coronary/pulmonary)' },
-            { id: 'tamponade', name: 'Tamponade (Cardiac)' },
+            { id: 'hypo-hyperkalaemia', name: 'Hyper/hypokalaemia & metabolic', chip: 'Potassium / metabolic' },
+            { id: 'hypothermia', name: 'Hypo/hyperthermia', chip: 'Hypo/hyper&shy;thermia' },
+            { id: 'thrombosis', name: 'Thrombosis (coronary/pulmonary)', chip: 'Thrombosis' },
+            { id: 'tamponade', name: 'Tamponade (Cardiac)', chip: 'Tamponade' },
             { id: 'toxins', name: 'Toxins' },
-            { id: 'tension-pneumo', name: 'Tension Pneumothorax' },
+            { id: 'tension-pneumo', name: 'Tension Pneumothorax', chip: 'Tension pneumo&shy;thorax' },
         ];
 
         // Pad position. Adult: RCUK 2025 ALS. Child: RCUK 2025 paediatric life support ("Use the anteroposterior
@@ -2223,6 +2223,7 @@
                                     <i data-lucide="ambulance" class="mr-2"></i> Already in arrest (handover)
                                 </button>` : ''}
                             </div>
+                            <div id="start-settings-slot" class="lg:hidden"></div>
                             <p class="start-disclaimer mt-2 text-xs leading-tight text-slate-500 text-center">Educational aid for trained staff: supports, not replaces, clinical judgement. Follows Resuscitation Council UK 2025 guidelines. Not a medical device; follow local protocols. <button type="button" data-action="about" class="underline">About &amp; privacy</button></p>
                         </div>`;
                     break;
@@ -2345,7 +2346,8 @@
                     let energyHtml;
                     if (mode === 'ADULT') {
                         energyHtml = `
-                            <p class="text-xl text-slate-600 mb-3">Energy: <strong>at least 150 J biphasic (pulsed biphasic 130–150 J); escalate if the device allows</strong><span class="block text-base">Device settings unknown: use the highest energy</span></p>
+                            <p class="text-2xl text-slate-800 mb-1 font-bold">At least 150 J, then escalate if the device allows</p>
+                            <details class="text-base text-slate-600 mb-3"><summary class="cursor-pointer underline min-h-[44px] lg:min-h-0 inline-flex items-center">More on energy</summary><span class="block">Biphasic at least 150 J (pulsed biphasic 130–150 J). Device settings unknown: use the highest energy.</span></details>
                             <div class="energy-row flex flex-wrap items-center justify-center gap-2 mb-6 text-sm">
                                 <span class="text-slate-600">Record energy (optional):</span>
                                 ${[150, 200, 360].map(j => `<button data-action="energy" data-energy="${j}" class="px-4 py-1 min-h-[44px] lg:min-h-0 rounded-full border ${state.shockEnergy === j ? 'bg-red-600 text-white border-red-600' : 'bg-white text-slate-600 border-slate-300'}">${j} J</button>`).join('')}
@@ -2511,7 +2513,13 @@
                     ? `<div>${offerTop}${content}${offerEnd}${banner ? `<div class="mt-3">${banner}</div>` : ''}</div>`
                     : `<div class="lg:flex lg:flex-col lg:h-full">${banner}${offerTop}<div class="lg:flex-1 lg:min-h-0">${content}</div>${offerEnd}</div>`;
             }
+            // Phones, start screen: the sound and metronome buttons sit under Start (not above the protocol choice),
+            // so Start is higher up. Park the row at home before the redraw so it is never thrown away with the old page.
+            const setRow = $('settings-row'), setHome = $('main-tabs').parentElement;
+            if (guidanceContent.contains(setRow)) { setHome.appendChild(setRow); setRow.classList.remove('moved'); }
             guidanceContent.innerHTML = content;
+            const startSlot = $('start-settings-slot');
+            if (startSlot && window.matchMedia('(max-width: 1023px)').matches) { startSlot.appendChild(setRow); setRow.classList.add('moved'); }
             alertShown = '?'; // unknown: the next tick re-applies (or clears) the countdown colours on the freshly drawn page
             refreshIcons();
         };
@@ -4263,7 +4271,7 @@
                 <div class="grid grid-cols-2 gap-1.5">${reversibleCauses.map(item => {
                     const t = state.reversiblesTreated[item.name], l = state.reversiblesLikely[item.name];
                     const cls = t ? 'bg-green-700 text-white border-green-800' : (l ? 'bg-red-100 text-red-900 border-red-500' : 'bg-white text-slate-700 border-slate-300');
-                    return `<button type="button" data-chip-cause="${esc(item.name)}" class="${cls} border-2 rounded-lg px-2 min-h-[44px] text-sm font-semibold leading-tight text-left" style="overflow-wrap:anywhere">${t ? '✓ ' : (l ? '? ' : '')}${esc(item.name)}${t ? ' <span class="font-normal text-xs">treated</span>' : (l ? ' <span class="font-normal text-xs">likely</span>' : '')}</button>`;
+                    return `<button type="button" data-chip-cause="${esc(item.name)}" aria-label="${esc(item.name)}${t ? ', treated' : (l ? ', likely' : '')}" title="${esc(item.name)}" class="${cls} border-2 rounded-lg px-2 min-h-[44px] text-sm font-semibold leading-tight text-left" style="hyphens:manual">${t ? '✓ ' : (l ? '? ' : '')}${item.chip || esc(item.name)}${t ? ' <span class="font-normal text-xs">treated</span>' : (l ? ' <span class="font-normal text-xs">likely</span>' : '')}</button>`;
                 }).join('')}</div>
             </div>`;
         const tapCauseChip = (name) => {
@@ -4327,7 +4335,11 @@
             }
             if (show && phone) {
                 if (settingsRow.parentElement !== $('controls-panel')) { $('controls-panel').appendChild(settingsRow); settingsRow.classList.add('moved'); }
-            } else if (settingsRow.parentElement !== settingsHome) { settingsHome.appendChild(settingsRow); settingsRow.classList.remove('moved'); }
+            } else {
+                const startSlot = phone && !show ? $('start-settings-slot') : null;
+                const target = startSlot || settingsHome;
+                if (settingsRow.parentElement !== target) { target.appendChild(settingsRow); settingsRow.classList.toggle('moved', !!startSlot); }
+            }
             if (!show) return;
             let cols = 2;
             ['adrenaline', 'amiodarone'].forEach(drug => {

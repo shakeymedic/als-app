@@ -4,7 +4,7 @@
 // or takes more than a few seconds. Fonts and libraries from other sites are served
 // from the cache and refreshed in the background.
 const CACHE_PREFIX = 'als-app-';
-const CACHE = CACHE_PREFIX + 'v6';
+const CACHE = CACHE_PREFIX + 'v7';
 // Without every one of these the app does not open offline, so a new version is not installed until all are stored
 const SHELL = [
   "./",
