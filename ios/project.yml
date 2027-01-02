@@ -1,0 +1,51 @@
+# The Xcode project is made from this file by XcodeGen ("xcodegen generate" in this folder), so that the
+# project itself does not have to be kept in the repository. See README.md.
+name: ResusAssist
+options:
+  bundleIdPrefix: org.emevidence
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    MARKETING_VERSION: "1.15"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    GENERATE_INFOPLIST_FILE: NO
+targets:
+  ResusAssist:
+    type: application
+    platform: iOS
+    sources:
+      - path: ResusAssist
+      # The web app (made by copy-site.sh), copied in whole as a folder called "site".
+      - path: site
+        type: folder
+        buildPhase: resources
+    info:
+      path: ResusAssist/Info.plist
+      properties:
+        CFBundleDisplayName: Resus Assist
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        LSApplicationCategoryType: public.app-category.medical
+        UILaunchScreen:
+          UIColorName: Brand
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        # The app makes no network connections of its own; links open in Safari.
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.emevidence.resusassist
+        PRODUCT_NAME: Resus Assist
+        CODE_SIGN_STYLE: Automatic

@@ -1,0 +1,74 @@
+# Builds the iPhone/iPad app (ios/) from the current index.html for the simulator, starts it on a simulated
+# iPhone and iPad, checks that the page loaded (ios/ResusAssist self-test) and saves screenshots under the
+# run's "Artifacts". It does not sign or upload: that needs the Apple Developer account (see ios/README.md).
+name: iPhone app
+on:
+  pull_request:
+    paths: ['index.html', 'vendor/**', 'icons/**', 'ios/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copy the web app and make the Xcode project
+        working-directory: ios
+        run: |
+          ./copy-site.sh
+          brew install xcodegen
+          xcodegen generate
+      - name: Build for the simulator
+        working-directory: ios
+        run: |
+          xcodebuild -version
+          set -o pipefail
+          xcodebuild -project ResusAssist.xcodeproj -scheme ResusAssist -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | tail -40
+          APP="build/Build/Products/Debug-iphonesimulator/Resus Assist.app"
+          test -f "$APP/site/index.html"
+          test -f "$APP/site/vendor/tailwind.css"
+          test -f "$APP/ios-bridge.js"
+          test -f "$APP/PrivacyInfo.xcprivacy"
+          ! grep -q 'sw-register.js' "$APP/site/index.html"
+      - name: Start on a simulated iPhone and iPad, self-test and screenshots
+        working-directory: ios
+        run: |
+          APP="build/Build/Products/Debug-iphonesimulator/Resus Assist.app"
+          mkdir -p screenshots
+          fail=0
+          for kind in iPhone iPad; do
+            UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          d = json.load(sys.stdin)['devices']
+          ios = sorted([k for k in d if 'iOS' in k], key=lambda k: [int(x) for x in k.split('iOS-')[-1].split('-')])
+          for k in reversed(ios):
+              for dev in d[k]:
+                  if dev['name'].startswith('$kind'):
+                      print(dev['udid']); sys.exit()
+          ")
+            echo "$kind simulator: $UDID"
+            xcrun simctl boot "$UDID" || true
+            xcrun simctl bootstatus "$UDID" -b
+            xcrun simctl install "$UDID" "$APP"
+            xcrun simctl launch "$UDID" org.emevidence.resusassist -selftest
+            sleep 12
+            DATA=$(xcrun simctl get_app_container "$UDID" org.emevidence.resusassist data)
+            echo "$kind self-test:"; cat "$DATA/Documents/selftest.json" || fail=1; echo
+            python3 -c "
+          import json, sys
+          r = json.load(open(sys.argv[1]))
+          ok = r.get('localStorage') and r.get('bridge') and r.get('speechIsNative') and r.get('bodyLength', 0) > 200 and not r.get('serviceWorker')
+          sys.exit(0 if ok else 1)
+          " "$DATA/Documents/selftest.json" || fail=1
+            xcrun simctl io "$UDID" screenshot "screenshots/$kind-start.png"
+            xcrun simctl shutdown "$UDID" || true
+          done
+          exit $fail
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-simulator-screenshots
+          path: ios/screenshots/
+          if-no-files-found: ignore
