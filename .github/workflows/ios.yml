@@ -53,8 +53,10 @@ jobs:
             xcrun simctl bootstatus "$UDID" -b
             xcrun simctl install "$UDID" "$APP"
             xcrun simctl launch "$UDID" org.emevidence.resusassist -selftest
-            sleep 12
             DATA=$(xcrun simctl get_app_container "$UDID" org.emevidence.resusassist data)
+            # A simulator that has only just started can be slow to show the page: wait up to 90 seconds
+            for i in $(seq 1 45); do [ -f "$DATA/Documents/selftest.json" ] && break; sleep 2; done
+            sleep 2
             echo "$kind self-test:"; cat "$DATA/Documents/selftest.json" || fail=1; echo
             python3 -c "
           import json, sys
