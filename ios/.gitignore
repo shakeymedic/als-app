@@ -1,0 +1,7 @@
+# Made by the build: the Xcode project (from project.yml), the copy of the web app, and Info.plist.
+*.xcodeproj
+site/
+ResusAssist/Info.plist
+build/
+DerivedData/
+screenshots/
